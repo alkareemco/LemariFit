@@ -93,14 +93,14 @@ test('postGeminiWithModelFallback falls back when first model is unavailable and
   assert.equal(isModelUnavailableError(429, 'RESOURCE_EXHAUSTED'), false);
 });
 
-test('postGeminiWithModelFallback retries and falls back on 503 high demand errors', async () => {
+test('postGeminiWithModelFallback falls back quickly on 503 high demand errors', async () => {
   const seenUrls: string[] = [];
 
   const mockFetch = (async (input: RequestInfo | URL) => {
     const url = typeof input === 'string' ? input : input.toString();
     seenUrls.push(url);
 
-    if (seenUrls.length <= 2) {
+    if (seenUrls.length === 1) {
       return new Response(
         JSON.stringify({
           error: {
@@ -128,10 +128,9 @@ test('postGeminiWithModelFallback retries and falls back on 503 high demand erro
     0,
   );
 
-  assert.equal(seenUrls.length, 3);
+  assert.equal(seenUrls.length, 2);
   assert.ok(seenUrls[0].includes('models/gemini-3.8-flash:generateContent'));
-  assert.ok(seenUrls[1].includes('models/gemini-3.8-flash:generateContent'));
-  assert.ok(seenUrls[2].includes('models/gemini-3.1-flash-lite:generateContent'));
+  assert.ok(seenUrls[1].includes('models/gemini-3.1-flash-lite:generateContent'));
   assert.equal(isTransientOverloadError(503, 'high demand'), true);
   assert.equal(
     extractJsonFromModelText<{ matchScore: number }>(

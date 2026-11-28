@@ -158,12 +158,33 @@ function waitMs(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+async function fetchWithTimeout(
+  input: RequestInfo | URL,
+  init: RequestInit,
+  timeoutMs: number,
+  fetchImpl: typeof fetch = fetch,
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetchImpl(input, { ...init, signal: controller.signal });
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw new Error(`Request timed out after ${Math.round(timeoutMs / 1000)}s. Please try again.`);
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function postGeminiWithModelFallback(
   apiKey: string,
   models: readonly string[],
   body: Record<string, unknown>,
   fetchImpl: typeof fetch = fetch,
-  retryDelayMs = 600,
+  retryDelayMs = 400,
+  timeoutMs = 22000,
 ): Promise<GeminiGenerateContentPayload> {
   let lastErrorMessage = 'Gemini API request failed.';
 
@@ -171,58 +192,59 @@ export async function postGeminiWithModelFallback(
     const model = models[i];
     const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
 
-    for (let attempt = 0; attempt < 2; attempt++) {
-      const response = await fetchImpl(endpoint, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-goog-api-key': apiKey,
+    let response: Response;
+    try {
+      response = await fetchWithTimeout(
+        endpoint,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': apiKey,
+          },
+          body: JSON.stringify(body),
         },
-        body: JSON.stringify(body),
-      });
-
-      const rawText = await response.text();
-      let payload: GeminiGenerateContentPayload = {};
-      try {
-        payload = JSON.parse(rawText || '{}') as GeminiGenerateContentPayload;
-      } catch {
-        lastErrorMessage = `Unexpected Gemini response (${response.status}).`;
-        if (response.status >= 500 && attempt === 0) {
-          await waitMs(retryDelayMs);
-          continue;
-        }
-        if (i < models.length - 1 && (response.status === 404 || response.status >= 500)) {
-          break;
-        }
-        throw new Error(lastErrorMessage);
+        timeoutMs,
+        fetchImpl,
+      );
+    } catch (err) {
+      lastErrorMessage = err instanceof Error ? err.message : 'Network error calling Gemini.';
+      if (i < models.length - 1) {
+        await waitMs(retryDelayMs);
+        continue;
       }
-
-      if (response.ok) {
-        return payload;
-      }
-
-      lastErrorMessage = payload.error?.message || `Gemini API failed (${response.status}).`;
-
-      if (isModelUnavailableError(response.status, lastErrorMessage)) {
-        if (i < models.length - 1) {
-          break;
-        }
-        throw new Error(lastErrorMessage);
-      }
-
-      if (isTransientOverloadError(response.status, lastErrorMessage)) {
-        if (attempt === 0) {
-          await waitMs(retryDelayMs);
-          continue;
-        }
-        if (i < models.length - 1) {
-          await waitMs(retryDelayMs);
-          break;
-        }
-      }
-
       throw new Error(lastErrorMessage);
     }
+
+    const rawText = await response.text();
+    let payload: GeminiGenerateContentPayload = {};
+    try {
+      payload = JSON.parse(rawText || '{}') as GeminiGenerateContentPayload;
+    } catch {
+      lastErrorMessage = `Unexpected Gemini response (${response.status}).`;
+      if (i < models.length - 1 && (response.status === 404 || response.status >= 500)) {
+        await waitMs(retryDelayMs);
+        continue;
+      }
+      throw new Error(lastErrorMessage);
+    }
+
+    if (response.ok) {
+      return payload;
+    }
+
+    lastErrorMessage = payload.error?.message || `Gemini API failed (${response.status}).`;
+
+    if (
+      i < models.length - 1 &&
+      (isModelUnavailableError(response.status, lastErrorMessage) ||
+        isTransientOverloadError(response.status, lastErrorMessage))
+    ) {
+      await waitMs(retryDelayMs);
+      continue;
+    }
+
+    throw new Error(lastErrorMessage);
   }
 
   throw new Error(lastErrorMessage);
@@ -262,7 +284,9 @@ async function tryOnViaDirectGeminiRest(
   apiKey: string,
   profile: BodyProfile,
   items: WardrobeItem[],
+  onProgress?: (stage: string) => void,
 ): Promise<TryOnApiResult> {
+  onProgress?.('Step 1/2: Evaluating skin-tone harmony & fit score...');
   const profileInline = await resolveImageToInlineData(profile.photoDataUrl);
   const itemInlines = await Promise.all(items.map((item) => resolveImageToInlineData(item.imageUrl)));
 
@@ -287,12 +311,19 @@ async function tryOnViaDirectGeminiRest(
     ].join('\n\n'),
   });
 
-  const critiquePayload = await postGeminiWithModelFallback(apiKey, TEXT_MULTIMODAL_MODELS, {
-    contents: [{ parts: critiqueParts }],
-    generationConfig: {
-      responseMimeType: 'application/json',
+  const critiquePayload = await postGeminiWithModelFallback(
+    apiKey,
+    TEXT_MULTIMODAL_MODELS,
+    {
+      contents: [{ parts: critiqueParts }],
+      generationConfig: {
+        responseMimeType: 'application/json',
+      },
     },
-  });
+    fetch,
+    400,
+    22000,
+  );
 
   const critiqueRaw = critiquePayload.candidates?.[0]?.content?.parts?.find((p) => p.text)?.text ?? '{}';
   const critiqueParsed = extractJsonFromModelText(critiqueRaw) as Partial<TryOnCritique> & {
@@ -303,6 +334,7 @@ async function tryOnViaDirectGeminiRest(
   let tryOnImageError: string | null = null;
 
   try {
+    onProgress?.('Step 2/2: Rendering Virtual Try-On photo (10–25s)...');
     const vtoParts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> = [];
     if (profileInline) vtoParts.push({ inlineData: profileInline });
     for (const part of itemInlines) {
@@ -317,14 +349,21 @@ async function tryOnViaDirectGeminiRest(
       ].join('\n'),
     });
 
-    const imgPayload = await postGeminiWithModelFallback(apiKey, IMAGE_SYNTHESIS_MODELS, {
-      contents: [{ parts: vtoParts }],
-      generationConfig: {
-        imageConfig: {
-          aspectRatio: '3:4',
+    const imgPayload = await postGeminiWithModelFallback(
+      apiKey,
+      IMAGE_SYNTHESIS_MODELS,
+      {
+        contents: [{ parts: vtoParts }],
+        generationConfig: {
+          imageConfig: {
+            aspectRatio: '3:4',
+          },
         },
       },
-    });
+      fetch,
+      400,
+      35000,
+    );
 
     const imgPart = imgPayload.candidates?.[0]?.content?.parts?.find((p) => p.inlineData?.data);
     if (imgPart?.inlineData?.data) {
@@ -352,11 +391,15 @@ export async function requestGarmentScan(
   mimeType: string,
 ): Promise<ScanApiResult> {
   const baseUrl = getApiBaseUrl();
-  const response = await fetch(`${baseUrl}/api/gemini/scan`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ imageBase64, mimeType }),
-  });
+  const response = await fetchWithTimeout(
+    `${baseUrl}/api/gemini/scan`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ imageBase64, mimeType }),
+    },
+    25000,
+  );
 
   const parsed = await parseJsonSafely<ScanApiResult>(response);
   if (parsed.data) {
@@ -379,13 +422,19 @@ export async function requestGarmentScan(
 export async function requestVirtualTryOn(
   profile: BodyProfile,
   items: WardrobeItem[],
+  onProgress?: (stage: string) => void,
 ): Promise<TryOnApiResult> {
+  onProgress?.('Connecting to Virtual Stylist...');
   const baseUrl = getApiBaseUrl();
-  const response = await fetch(`${baseUrl}/api/gemini/tryon`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ profile, items }),
-  });
+  const response = await fetchWithTimeout(
+    `${baseUrl}/api/gemini/tryon`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ profile, items }),
+    },
+    55000,
+  );
 
   const parsed = await parseJsonSafely<TryOnApiResult>(response);
   if (parsed.data?.critique) {
@@ -395,7 +444,7 @@ export async function requestVirtualTryOn(
   if (parsed.isHtmlFallback) {
     const buildKey = getBuildTimeGeminiKey();
     if (buildKey) {
-      return tryOnViaDirectGeminiRest(buildKey, profile, items);
+      return tryOnViaDirectGeminiRest(buildKey, profile, items, onProgress);
     }
     throw new Error(
       'Standalone APK has no local /api server. Add GEMINI_API_KEY (or VITE_API_BASE_URL) in GitHub Secrets and rebuild the APK.',

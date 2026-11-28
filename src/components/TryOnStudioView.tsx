@@ -91,6 +91,9 @@ export function TryOnStudioView({
   onOpenProfiles,
 }: TryOnStudioViewProps) {
   const [isGenerating, setIsGenerating] = useState(false);
+  const [stageMessage, setStageMessage] = useState<string>(
+    'Evaluating undertone harmony, silhouette layering, and fit balance.',
+  );
   const [critique, setCritique] = useState<TryOnCritique | null>(null);
   const [generatedImageUrl, setGeneratedImageUrl] = useState<string | null>(null);
   const [tryOnImageNotice, setTryOnImageNotice] = useState<string | null>(null);
@@ -134,6 +137,7 @@ export function TryOnStudioView({
     }
 
     setIsGenerating(true);
+    setStageMessage('Evaluating undertone harmony, silhouette layering, and fit balance.');
     setErrorMsg(null);
     setTryOnImageNotice(null);
     setSavedConfirmed(false);
@@ -142,6 +146,7 @@ export function TryOnStudioView({
       const payload = await requestVirtualTryOn(
         resolved.profile,
         resolved.selectedItems,
+        (stage) => setStageMessage(stage),
       );
 
       setCritique(payload.critique);
@@ -369,7 +374,7 @@ export function TryOnStudioView({
                   Dressing {resolved.profile?.name ?? 'Model'}...
                 </p>
                 <p className="mt-1 text-xs text-gray-500">
-                  Evaluating undertone harmony, silhouette layering, and fit balance.
+                  {stageMessage}
                 </p>
               </div>
             ) : generatedImageUrl ? (
