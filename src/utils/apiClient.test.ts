@@ -41,7 +41,7 @@ test('parseJsonSafely parses valid JSON payloads and error JSON cleanly', async 
 test('direct REST model lists exclude retired gemini-2.5-flash models', () => {
   assert.ok(!TEXT_MULTIMODAL_MODELS.some((m) => m.includes('2.5')));
   assert.ok(!IMAGE_SYNTHESIS_MODELS.some((m) => m.includes('2.5')));
-  assert.equal(TEXT_MULTIMODAL_MODELS[0], 'gemini-3.8-flash');
+  assert.equal(TEXT_MULTIMODAL_MODELS[0], 'gemini-3.1-flash-lite');
 });
 
 test('postGeminiWithModelFallback falls back when first model is unavailable and forwards x-goog-api-key', async () => {

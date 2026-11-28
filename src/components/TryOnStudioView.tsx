@@ -91,6 +91,7 @@ export function TryOnStudioView({
   onOpenProfiles,
 }: TryOnStudioViewProps) {
   const [isGenerating, setIsGenerating] = useState(false);
+  const [skipAiImage, setSkipAiImage] = useState(false);
   const [stageMessage, setStageMessage] = useState<string>(
     'Evaluating undertone harmony, silhouette layering, and fit balance.',
   );
@@ -143,17 +144,19 @@ export function TryOnStudioView({
     setSavedConfirmed(false);
 
     try {
-      const payload = await requestVirtualTryOn(
-        resolved.profile,
-        resolved.selectedItems,
-        (stage) => setStageMessage(stage),
-      );
+      const payload = await requestVirtualTryOn(resolved.profile, resolved.selectedItems, {
+        skipAiImage,
+        onProgress: (stage) => setStageMessage(stage),
+        onCritiqueReady: (readyCritique) => setCritique(readyCritique),
+      });
 
       setCritique(payload.critique);
       setGeneratedImageUrl(payload.generatedImageUrl ?? null);
       if (payload.tryOnImageError) {
         setTryOnImageNotice(
-          `AI critique is ready. Image synthesis note: ${payload.tryOnImageError}`,
+          payload.isCompositeFallback
+            ? payload.tryOnImageError
+            : `AI critique is ready. Image synthesis note: ${payload.tryOnImageError}`,
         );
       }
     } catch (err) {
@@ -426,14 +429,35 @@ export function TryOnStudioView({
             )}
           </div>
 
+          <label className="mt-4 flex cursor-pointer items-center justify-between gap-3 rounded-2xl border border-gray-200 bg-[#FAFAFA] px-3.5 py-2.5">
+            <div className="min-w-0">
+              <p className="text-xs font-semibold text-gray-900">Instant Studio Fit Card</p>
+              <p className="text-[11px] text-gray-500">
+                Skip slow AI image render and build a fast 3:4 layered lookbook card (~2–4s).
+              </p>
+            </div>
+            <input
+              type="checkbox"
+              checked={skipAiImage}
+              onChange={(e) => setSkipAiImage(e.target.checked)}
+              className="h-4 w-4 accent-[#7C3AED]"
+            />
+          </label>
+
           <button
             type="button"
             onClick={handleGenerate}
             disabled={isGenerating || !resolved.profile || !resolved.hasGarments}
-            className="mt-4 flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-[#7C3AED] px-5 py-3 text-sm font-semibold text-white transition-transform hover:bg-[#6D28D9] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45"
+            className="mt-3 flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-[#7C3AED] px-5 py-3 text-sm font-semibold text-white transition-transform hover:bg-[#6D28D9] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45"
           >
             <Sparkles className="h-4 w-4" />
-            <span>{isGenerating ? 'Styling Outfit...' : 'Generate Try-On & Critique'}</span>
+            <span>
+              {isGenerating
+                ? 'Styling Outfit...'
+                : skipAiImage
+                  ? 'Generate Critique & Studio Card'
+                  : 'Generate Try-On & Critique'}
+            </span>
           </button>
 
           {errorMsg && (

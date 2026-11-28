@@ -1,5 +1,6 @@
 import type { BodyProfile, TryOnCritique, WardrobeItem } from '../types/wardrobe';
-import { splitDataUrl } from './imageUtils';
+import { downscaleDataUrl, splitDataUrl } from './imageUtils';
+import { renderStudioTryOnComposite } from './studioComposite';
 
 export interface ScanApiResult {
   item_name?: string;
@@ -16,6 +17,13 @@ export interface TryOnApiResult {
   critique: TryOnCritique;
   generatedImageUrl: string | null;
   tryOnImageError: string | null;
+  isCompositeFallback?: boolean;
+}
+
+export interface TryOnRequestOptions {
+  onProgress?: (stage: string) => void;
+  onCritiqueReady?: (critique: TryOnCritique) => void;
+  skipAiImage?: boolean;
 }
 
 export async function parseJsonSafely<T>(response: Response): Promise<{
@@ -73,34 +81,36 @@ function getBuildTimeGeminiKey(): string | null {
 
 async function resolveImageToInlineData(
   src?: string,
+  maxDimension: number = 480,
 ): Promise<{ mimeType: string; data: string } | null> {
   if (!src) return null;
-  const split = splitDataUrl(src);
-  if (split) {
-    return { mimeType: split.mimeType, data: split.base64 };
+
+  let dataUrl = src;
+  if (!splitDataUrl(src)) {
+    try {
+      const res = await fetch(src);
+      if (!res.ok) return null;
+      const blob = await res.blob();
+      dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+        reader.onerror = () => reject(new Error('Failed converting asset blob'));
+        reader.readAsDataURL(blob);
+      });
+    } catch {
+      return null;
+    }
   }
 
-  try {
-    const res = await fetch(src);
-    if (!res.ok) return null;
-    const blob = await res.blob();
-    const dataUrl = await new Promise<string>((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
-      reader.onerror = () => reject(new Error('Failed converting asset blob'));
-      reader.readAsDataURL(blob);
-    });
-    const parsed = splitDataUrl(dataUrl);
-    return parsed ? { mimeType: parsed.mimeType, data: parsed.base64 } : null;
-  } catch {
-    return null;
-  }
+  const shrunk = await downscaleDataUrl(dataUrl, maxDimension, 0.72);
+  const parsed = splitDataUrl(shrunk);
+  return parsed ? { mimeType: parsed.mimeType, data: parsed.base64 } : null;
 }
 
 export const TEXT_MULTIMODAL_MODELS = [
+  'gemini-3.1-flash-lite',
   'gemini-3.8-flash',
   'gemini-4-hydrogen',
-  'gemini-3.1-flash-lite',
 ] as const;
 
 export const IMAGE_SYNTHESIS_MODELS = [
@@ -255,6 +265,10 @@ async function scanViaDirectGeminiRest(
   imageBase64: string,
   mimeType: string,
 ): Promise<ScanApiResult> {
+  const rawDataUrl = `data:${mimeType || 'image/jpeg'};base64,${imageBase64}`;
+  const shrunk = await downscaleDataUrl(rawDataUrl, 640, 0.78);
+  const shrunkParsed = splitDataUrl(shrunk);
+
   const promptText = [
     'Analyze this single fashion item or accessory for a Gen Z / Gen Alpha virtual wardrobe app.',
     'Classify it into one main_category: "tops", "outerwear", "bottoms", "modest", "footwear", or "accessories".',
@@ -262,19 +276,31 @@ async function scanViaDirectGeminiRest(
     'Return JSON with: item_name, main_category, sub_category, color_palette, color_hex (CSS hex), pattern_material, aesthetic_vibe (array of 2-3 tags), and warmth_level ("light", "medium", or "warm").',
   ].join(' ');
 
-  const payload = await postGeminiWithModelFallback(apiKey, TEXT_MULTIMODAL_MODELS, {
-    contents: [
-      {
-        parts: [
-          { inlineData: { mimeType: mimeType || 'image/jpeg', data: imageBase64 } },
-          { text: promptText },
-        ],
+  const payload = await postGeminiWithModelFallback(
+    apiKey,
+    TEXT_MULTIMODAL_MODELS,
+    {
+      contents: [
+        {
+          parts: [
+            {
+              inlineData: {
+                mimeType: shrunkParsed?.mimeType || mimeType || 'image/jpeg',
+                data: shrunkParsed?.base64 || imageBase64,
+              },
+            },
+            { text: promptText },
+          ],
+        },
+      ],
+      generationConfig: {
+        responseMimeType: 'application/json',
       },
-    ],
-    generationConfig: {
-      responseMimeType: 'application/json',
     },
-  });
+    fetch,
+    400,
+    28000,
+  );
 
   const text = payload.candidates?.[0]?.content?.parts?.find((p) => p.text)?.text ?? '{}';
   return extractJsonFromModelText(text) as ScanApiResult;
@@ -284,11 +310,15 @@ async function tryOnViaDirectGeminiRest(
   apiKey: string,
   profile: BodyProfile,
   items: WardrobeItem[],
-  onProgress?: (stage: string) => void,
+  options: TryOnRequestOptions = {},
 ): Promise<TryOnApiResult> {
-  onProgress?.('Step 1/2: Evaluating skin-tone harmony & fit score...');
-  const profileInline = await resolveImageToInlineData(profile.photoDataUrl);
-  const itemInlines = await Promise.all(items.map((item) => resolveImageToInlineData(item.imageUrl)));
+  const { onProgress, onCritiqueReady, skipAiImage } = options;
+  onProgress?.('Step 1/2: Analyzing outfit & skin-tone harmony...');
+
+  const [profileInline, ...itemInlines] = await Promise.all([
+    resolveImageToInlineData(profile.photoDataUrl, 480),
+    ...items.slice(0, 6).map((item) => resolveImageToInlineData(item.imageUrl, 360)),
+  ]);
 
   const itemDescriptions = items
     .map(
@@ -297,92 +327,147 @@ async function tryOnViaDirectGeminiRest(
     )
     .join('\n');
 
+  const critiquePrompt = [
+    `You are a Gen Z / Gen Alpha virtual stylist evaluating an outfit try-on for "${profile.name}".`,
+    `Skin undertone: ${profile.skinUndertone}. Style preference: ${profile.stylePreference}.`,
+    `Selected pieces:\n${itemDescriptions}`,
+    'Return JSON with keys: matchScore (integer 1-100), skinToneHarmony (string), stylistAdvice (string in natural Bahasa Indonesia + Gen-Z fashion terms), colorNotes (string), and visualPrompt (string describing the studio virtual try-on look).',
+  ].join('\n\n');
+
   const critiqueParts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> = [];
   if (profileInline) critiqueParts.push({ inlineData: profileInline });
   for (const part of itemInlines) {
     if (part) critiqueParts.push({ inlineData: part });
   }
-  critiqueParts.push({
-    text: [
-      `You are a Gen Z / Gen Alpha virtual stylist evaluating an outfit try-on for "${profile.name}".`,
-      `Skin undertone: ${profile.skinUndertone}. Style preference: ${profile.stylePreference}.`,
-      `Selected pieces:\n${itemDescriptions}`,
-      'Return JSON with keys: matchScore (integer 1-100), skinToneHarmony (string), stylistAdvice (string in natural Bahasa Indonesia + Gen-Z fashion terms), colorNotes (string), and visualPrompt (string describing the studio virtual try-on look).',
-    ].join('\n\n'),
-  });
+  critiqueParts.push({ text: critiquePrompt });
 
-  const critiquePayload = await postGeminiWithModelFallback(
-    apiKey,
-    TEXT_MULTIMODAL_MODELS,
-    {
-      contents: [{ parts: critiqueParts }],
-      generationConfig: {
-        responseMimeType: 'application/json',
+  let critiquePayload: GeminiGenerateContentPayload;
+  try {
+    critiquePayload = await postGeminiWithModelFallback(
+      apiKey,
+      TEXT_MULTIMODAL_MODELS,
+      {
+        contents: [{ parts: critiqueParts }],
+        generationConfig: {
+          responseMimeType: 'application/json',
+        },
       },
-    },
-    fetch,
-    400,
-    22000,
-  );
+      fetch,
+      300,
+      35000,
+    );
+  } catch (err) {
+    const message = err instanceof Error ? err.message : '';
+    const isUploadTimeout =
+      message.toLowerCase().includes('timed out') ||
+      message.toLowerCase().includes('network') ||
+      message.toLowerCase().includes('high demand');
+    if (!isUploadTimeout) {
+      throw err;
+    }
+
+    // Ultra-fast text-only critique fallback (<2KB payload) if uploading images timed out on mobile network
+    onProgress?.('Step 1/2: Switching to fast styling analysis...');
+    critiquePayload = await postGeminiWithModelFallback(
+      apiKey,
+      TEXT_MULTIMODAL_MODELS,
+      {
+        contents: [{ parts: [{ text: critiquePrompt }] }],
+        generationConfig: {
+          responseMimeType: 'application/json',
+        },
+      },
+      fetch,
+      300,
+      18000,
+    );
+  }
 
   const critiqueRaw = critiquePayload.candidates?.[0]?.content?.parts?.find((p) => p.text)?.text ?? '{}';
   const critiqueParsed = extractJsonFromModelText(critiqueRaw) as Partial<TryOnCritique> & {
     visualPrompt?: string;
   };
 
+  const critique: TryOnCritique = {
+    matchScore: Math.max(1, Math.min(100, Number(critiqueParsed.matchScore) || 85)),
+    skinToneHarmony: critiqueParsed.skinToneHarmony || 'Balanced palette harmony.',
+    stylistAdvice: critiqueParsed.stylistAdvice || 'Clean silhouette pairing!',
+    colorNotes: critiqueParsed.colorNotes || '',
+  };
+
+  onCritiqueReady?.(critique);
+
   let generatedImageUrl: string | null = null;
   let tryOnImageError: string | null = null;
+  let isCompositeFallback = false;
 
-  try {
-    onProgress?.('Step 2/2: Rendering Virtual Try-On photo (10–25s)...');
-    const vtoParts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> = [];
-    if (profileInline) vtoParts.push({ inlineData: profileInline });
-    for (const part of itemInlines) {
-      if (part) vtoParts.push({ inlineData: part });
-    }
-    vtoParts.push({
-      text: [
-        'Edit the full-body reference photo of the person in the first image so they are wearing the exact outfit pieces provided:',
-        itemDescriptions,
-        `Styling direction: ${critiqueParsed.visualPrompt || 'Natural layered fit, studio editorial lighting, warm alabaster background.'}`,
-        'Preserve the person face, skin tone, proportions, and natural pose faithfully while realistically layering all selected garments and accessories.',
-      ].join('\n'),
-    });
+  if (skipAiImage) {
+    onProgress?.('Step 2/2: Composing Standalone Studio Fit Card...');
+    generatedImageUrl = await renderStudioTryOnComposite(profile, items, critique);
+    isCompositeFallback = true;
+    tryOnImageError = 'Instant Studio Card generated on-device (AI image render skipped).';
+  } else {
+    try {
+      onProgress?.('Step 2/2: Rendering AI Virtual Try-On photo (or Studio Card fallback)...');
+      const vtoParts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> = [];
+      if (profileInline) vtoParts.push({ inlineData: profileInline });
+      for (const part of itemInlines) {
+        if (part) vtoParts.push({ inlineData: part });
+      }
+      vtoParts.push({
+        text: [
+          'Edit the full-body reference photo of the person in the first image so they are wearing the exact outfit pieces provided:',
+          itemDescriptions,
+          `Styling direction: ${critiqueParsed.visualPrompt || 'Natural layered fit, studio editorial lighting, warm alabaster background.'}`,
+          'Preserve the person face, skin tone, proportions, and natural pose faithfully while realistically layering all selected garments and accessories.',
+        ].join('\n'),
+      });
 
-    const imgPayload = await postGeminiWithModelFallback(
-      apiKey,
-      IMAGE_SYNTHESIS_MODELS,
-      {
-        contents: [{ parts: vtoParts }],
-        generationConfig: {
-          imageConfig: {
-            aspectRatio: '3:4',
+      const imgPayload = await postGeminiWithModelFallback(
+        apiKey,
+        IMAGE_SYNTHESIS_MODELS,
+        {
+          contents: [{ parts: vtoParts }],
+          generationConfig: {
+            imageConfig: {
+              aspectRatio: '3:4',
+            },
           },
         },
-      },
-      fetch,
-      400,
-      35000,
-    );
+        fetch,
+        300,
+        35000,
+      );
 
-    const imgPart = imgPayload.candidates?.[0]?.content?.parts?.find((p) => p.inlineData?.data);
-    if (imgPart?.inlineData?.data) {
-      const mime = imgPart.inlineData.mimeType || 'image/png';
-      generatedImageUrl = `data:${mime};base64,${imgPart.inlineData.data}`;
+      const imgPart = imgPayload.candidates?.[0]?.content?.parts?.find((p) => p.inlineData?.data);
+      if (imgPart?.inlineData?.data) {
+        const mime = imgPart.inlineData.mimeType || 'image/png';
+        generatedImageUrl = `data:${mime};base64,${imgPart.inlineData.data}`;
+      }
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : 'AI image synthesis unavailable';
+      generatedImageUrl = await renderStudioTryOnComposite(profile, items, critique);
+      isCompositeFallback = Boolean(generatedImageUrl);
+      tryOnImageError = isCompositeFallback
+        ? `Generated Standalone Studio Fit Card instead (${reason}).`
+        : reason;
     }
-  } catch (err) {
-    tryOnImageError = err instanceof Error ? err.message : 'Virtual Try-On image synthesis unavailable.';
+
+    if (!generatedImageUrl) {
+      generatedImageUrl = await renderStudioTryOnComposite(profile, items, critique);
+      if (generatedImageUrl) {
+        isCompositeFallback = true;
+        tryOnImageError =
+          tryOnImageError || 'Generated Standalone Studio Fit Card (AI image render returned no frame).';
+      }
+    }
   }
 
   return {
-    critique: {
-      matchScore: Math.max(1, Math.min(100, Number(critiqueParsed.matchScore) || 85)),
-      skinToneHarmony: critiqueParsed.skinToneHarmony || 'Balanced palette harmony.',
-      stylistAdvice: critiqueParsed.stylistAdvice || 'Clean silhouette pairing!',
-      colorNotes: critiqueParsed.colorNotes || '',
-    },
+    critique,
     generatedImageUrl,
     tryOnImageError,
+    isCompositeFallback,
   };
 }
 
@@ -422,8 +507,9 @@ export async function requestGarmentScan(
 export async function requestVirtualTryOn(
   profile: BodyProfile,
   items: WardrobeItem[],
-  onProgress?: (stage: string) => void,
+  options: TryOnRequestOptions = {},
 ): Promise<TryOnApiResult> {
+  const { onProgress, onCritiqueReady, skipAiImage } = options;
   onProgress?.('Connecting to Virtual Stylist...');
   const baseUrl = getApiBaseUrl();
   const response = await fetchWithTimeout(
@@ -431,20 +517,34 @@ export async function requestVirtualTryOn(
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ profile, items }),
+      body: JSON.stringify({ profile, items, skipAiImage: Boolean(skipAiImage) }),
     },
-    55000,
+    70000,
   );
 
   const parsed = await parseJsonSafely<TryOnApiResult>(response);
   if (parsed.data?.critique) {
+    onCritiqueReady?.(parsed.data.critique);
+    if (!parsed.data.generatedImageUrl) {
+      const compositeUrl = await renderStudioTryOnComposite(profile, items, parsed.data.critique);
+      if (compositeUrl) {
+        return {
+          ...parsed.data,
+          generatedImageUrl: compositeUrl,
+          isCompositeFallback: true,
+          tryOnImageError: parsed.data.tryOnImageError
+            ? `Generated Studio Fit Card instead (${parsed.data.tryOnImageError}).`
+            : 'Generated Studio Fit Card.',
+        };
+      }
+    }
     return parsed.data;
   }
 
   if (parsed.isHtmlFallback) {
     const buildKey = getBuildTimeGeminiKey();
     if (buildKey) {
-      return tryOnViaDirectGeminiRest(buildKey, profile, items, onProgress);
+      return tryOnViaDirectGeminiRest(buildKey, profile, items, options);
     }
     throw new Error(
       'Standalone APK has no local /api server. Add GEMINI_API_KEY (or VITE_API_BASE_URL) in GitHub Secrets and rebuild the APK.',

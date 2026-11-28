@@ -3,7 +3,7 @@ import express from 'express';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { GoogleGenAI, Type } from '@google/genai';
+import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -170,6 +170,7 @@ async function startServer() {
           ],
         },
         config: {
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
           responseMimeType: 'application/json',
           responseSchema: {
             type: Type.OBJECT,
@@ -210,7 +211,7 @@ async function startServer() {
 
   app.post('/api/gemini/tryon', async (req, res) => {
     try {
-      const { profile, items } = req.body as {
+      const { profile, items, skipAiImage } = req.body as {
         profile?: {
           name: string;
           skinUndertone: string;
@@ -226,6 +227,7 @@ async function startServer() {
           materialPattern: string;
           aesthetics: string[];
         }>;
+        skipAiImage?: boolean;
       };
 
       if (!profile || !items || items.length === 0) {
@@ -273,6 +275,7 @@ async function startServer() {
       const critiqueResponse = await generateWithTextFallback(ai, {
         contents: { parts: critiqueParts },
         config: {
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
           responseMimeType: 'application/json',
           responseSchema: {
             type: Type.OBJECT,
@@ -299,7 +302,10 @@ async function startServer() {
       let generatedImageUrl: string | null = null;
       let tryOnImageError: string | null = null;
 
-      try {
+      if (skipAiImage) {
+        tryOnImageError = 'Instant Studio Card selected (AI photo render skipped).';
+      } else {
+        try {
         const vtoParts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> = [];
         if (profilePart) {
           vtoParts.push({ inlineData: profilePart });
@@ -339,6 +345,7 @@ async function startServer() {
       } catch (imgErr) {
         const formatted = formatGeminiError(imgErr);
         tryOnImageError = formatted.message;
+      }
       }
 
       res.json({
