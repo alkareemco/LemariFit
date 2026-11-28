@@ -8,6 +8,7 @@ import {
 } from '../data/taxonomy';
 import type { LockerCategory, WardrobeItem, WarmthLevel } from '../types/wardrobe';
 import { fileToCompressedDataUrl, splitDataUrl } from '../utils/imageUtils';
+import { requestGarmentScan } from '../utils/apiClient';
 import {
   createValidatedWardrobeItem,
   normalizeLockerCategory,
@@ -104,30 +105,10 @@ export function ScanItemModal({ isOpen, onClose, onSaveItem }: ScanItemModalProp
     setScanError(null);
 
     try {
-      const response = await fetch('/api/gemini/scan', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          imageBase64: parsed.base64,
-          mimeType: parsed.mimeType,
-        }),
-      });
-
-      const payload = (await response.json()) as {
-        error?: string;
-        item_name?: string;
-        main_category?: string;
-        sub_category?: string;
-        color_palette?: string;
-        color_hex?: string;
-        pattern_material?: string;
-        aesthetic_vibe?: string[];
-        warmth_level?: string;
-      };
-
-      if (!response.ok) {
-        throw new Error(payload.error || 'Auto-classification unavailable right now.');
-      }
+      const payload = await requestGarmentScan(
+        parsed.base64,
+        parsed.mimeType,
+      );
 
       const detectedLocker = normalizeLockerCategory(payload.main_category || payload.sub_category || 'tops');
       const allowedSubs = getSubCategoriesForLocker(detectedLocker);

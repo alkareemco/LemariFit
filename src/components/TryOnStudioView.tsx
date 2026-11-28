@@ -8,6 +8,7 @@ import type {
   WardrobeItem,
 } from '../types/wardrobe';
 import { resolveTryOnItems } from '../utils/wardrobeRules';
+import { requestVirtualTryOn } from '../utils/apiClient';
 import { GarmentVisual } from './GarmentVisual';
 
 interface TryOnStudioViewProps {
@@ -138,25 +139,10 @@ export function TryOnStudioView({
     setSavedConfirmed(false);
 
     try {
-      const response = await fetch('/api/gemini/tryon', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          profile: resolved.profile,
-          items: resolved.selectedItems,
-        }),
-      });
-
-      const payload = (await response.json()) as {
-        error?: string;
-        critique?: TryOnCritique;
-        generatedImageUrl?: string | null;
-        tryOnImageError?: string | null;
-      };
-
-      if (!response.ok || !payload.critique) {
-        throw new Error(payload.error || 'Could not generate Virtual Try-On right now.');
-      }
+      const payload = await requestVirtualTryOn(
+        resolved.profile,
+        resolved.selectedItems,
+      );
 
       setCritique(payload.critique);
       setGeneratedImageUrl(payload.generatedImageUrl ?? null);
