@@ -8,7 +8,7 @@ import type {
   WardrobeItem,
 } from '../types/wardrobe';
 import { resolveTryOnItems } from '../utils/wardrobeRules';
-import { requestVirtualTryOn } from '../utils/apiClient';
+import { requestVirtualTryOn, type TryOnVisualMode } from '../utils/apiClient';
 import { GarmentVisual } from './GarmentVisual';
 
 interface TryOnStudioViewProps {
@@ -91,9 +91,9 @@ export function TryOnStudioView({
   onOpenProfiles,
 }: TryOnStudioViewProps) {
   const [isGenerating, setIsGenerating] = useState(false);
-  const [skipAiImage, setSkipAiImage] = useState(false);
+  const [visualMode, setVisualMode] = useState<TryOnVisualMode>('local-pose');
   const [stageMessage, setStageMessage] = useState<string>(
-    'Evaluating undertone harmony, silhouette layering, and fit balance.',
+    'Fitting garments on-device with Local Pose AI & checking color harmony.',
   );
   const [critique, setCritique] = useState<TryOnCritique | null>(null);
   const [generatedImageUrl, setGeneratedImageUrl] = useState<string | null>(null);
@@ -145,7 +145,7 @@ export function TryOnStudioView({
 
     try {
       const payload = await requestVirtualTryOn(resolved.profile, resolved.selectedItems, {
-        skipAiImage,
+        visualMode,
         onProgress: (stage) => setStageMessage(stage),
         onCritiqueReady: (readyCritique) => setCritique(readyCritique),
       });
@@ -153,11 +153,7 @@ export function TryOnStudioView({
       setCritique(payload.critique);
       setGeneratedImageUrl(payload.generatedImageUrl ?? null);
       if (payload.tryOnImageError) {
-        setTryOnImageNotice(
-          payload.isCompositeFallback
-            ? payload.tryOnImageError
-            : `AI critique is ready. Image synthesis note: ${payload.tryOnImageError}`,
-        );
+        setTryOnImageNotice(payload.tryOnImageError);
       }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Virtual Try-On request failed.');
@@ -429,20 +425,30 @@ export function TryOnStudioView({
             )}
           </div>
 
-          <label className="mt-4 flex cursor-pointer items-center justify-between gap-3 rounded-2xl border border-gray-200 bg-[#FAFAFA] px-3.5 py-2.5">
-            <div className="min-w-0">
-              <p className="text-xs font-semibold text-gray-900">Instant Studio Fit Card</p>
-              <p className="text-[11px] text-gray-500">
-                Skip slow AI image render and build a fast 3:4 layered lookbook card (~2–4s).
-              </p>
-            </div>
-            <input
-              type="checkbox"
-              checked={skipAiImage}
-              onChange={(e) => setSkipAiImage(e.target.checked)}
-              className="h-4 w-4 accent-[#7C3AED]"
-            />
-          </label>
+          <div className="mt-4 grid grid-cols-2 gap-1.5 rounded-2xl border border-gray-200 bg-[#FAFAFA] p-1">
+            <button
+              type="button"
+              onClick={() => setVisualMode('local-pose')}
+              className={`min-h-[40px] rounded-xl px-3 py-2 text-xs font-semibold transition-colors ${
+                visualMode === 'local-pose'
+                  ? 'bg-gray-900 text-white'
+                  : 'text-gray-600 hover:text-gray-900'
+              }`}
+            >
+              AI Body Fit (Local)
+            </button>
+            <button
+              type="button"
+              onClick={() => setVisualMode('studio-board')}
+              className={`min-h-[40px] rounded-xl px-3 py-2 text-xs font-semibold transition-colors ${
+                visualMode === 'studio-board'
+                  ? 'bg-gray-900 text-white'
+                  : 'text-gray-600 hover:text-gray-900'
+              }`}
+            >
+              Studio Fit Board
+            </button>
+          </div>
 
           <button
             type="button"
@@ -451,13 +457,7 @@ export function TryOnStudioView({
             className="mt-3 flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-[#7C3AED] px-5 py-3 text-sm font-semibold text-white transition-transform hover:bg-[#6D28D9] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45"
           >
             <Sparkles className="h-4 w-4" />
-            <span>
-              {isGenerating
-                ? 'Styling Outfit...'
-                : skipAiImage
-                  ? 'Generate Critique & Studio Card'
-                  : 'Generate Try-On & Critique'}
-            </span>
+            <span>{isGenerating ? 'Styling Outfit...' : 'Generate Try-On & Critique'}</span>
           </button>
 
           {errorMsg && (

@@ -1,6 +1,9 @@
 import type { BodyProfile, TryOnCritique, WardrobeItem } from '../types/wardrobe';
 import { downscaleDataUrl, splitDataUrl } from './imageUtils';
+import { renderLocalPoseTryOn } from './localBodyTryOn';
 import { renderStudioTryOnComposite } from './studioComposite';
+
+export type TryOnVisualMode = 'local-pose' | 'studio-board';
 
 export interface ScanApiResult {
   item_name?: string;
@@ -18,12 +21,13 @@ export interface TryOnApiResult {
   generatedImageUrl: string | null;
   tryOnImageError: string | null;
   isCompositeFallback?: boolean;
+  visualSource?: 'local-pose' | 'studio-board';
 }
 
 export interface TryOnRequestOptions {
   onProgress?: (stage: string) => void;
   onCritiqueReady?: (critique: TryOnCritique) => void;
-  skipAiImage?: boolean;
+  visualMode?: TryOnVisualMode;
 }
 
 export async function parseJsonSafely<T>(response: Response): Promise<{
@@ -111,11 +115,6 @@ export const TEXT_MULTIMODAL_MODELS = [
   'gemini-3.1-flash-lite',
   'gemini-3.8-flash',
   'gemini-4-hydrogen',
-] as const;
-
-export const IMAGE_SYNTHESIS_MODELS = [
-  'gemini-3.1-flash-lite-image',
-  'gemini-nano-banana-2.1',
 ] as const;
 
 export function isModelUnavailableError(status: number, message: string): boolean {
@@ -306,13 +305,58 @@ async function scanViaDirectGeminiRest(
   return extractJsonFromModelText(text) as ScanApiResult;
 }
 
+async function buildLocalVisualResult(
+  profile: BodyProfile,
+  items: WardrobeItem[],
+  critique: TryOnCritique,
+  visualMode: TryOnVisualMode,
+  onProgress?: (stage: string) => void,
+): Promise<{
+  generatedImageUrl: string | null;
+  tryOnImageError: string | null;
+  isCompositeFallback: boolean;
+  visualSource: 'local-pose' | 'studio-board';
+}> {
+  if (visualMode === 'studio-board') {
+    onProgress?.('Composing 3:4 Studio Fit Board on device...');
+    const boardUrl = await renderStudioTryOnComposite(profile, items, critique);
+    return {
+      generatedImageUrl: boardUrl,
+      tryOnImageError: null,
+      isCompositeFallback: true,
+      visualSource: 'studio-board',
+    };
+  }
+
+  onProgress?.('Fitting garments onto body with Local Pose AI...');
+  const poseResult = await renderLocalPoseTryOn(profile, items);
+  if (poseResult.imageUrl && poseResult.poseDetected) {
+    return {
+      generatedImageUrl: poseResult.imageUrl,
+      tryOnImageError: null,
+      isCompositeFallback: false,
+      visualSource: 'local-pose',
+    };
+  }
+
+  // Automatic fallback to Studio Fit Board if photo had no clear full-body pose
+  const boardUrl = await renderStudioTryOnComposite(profile, items, critique);
+  return {
+    generatedImageUrl: boardUrl,
+    tryOnImageError:
+      'No full-body pose detected in portrait — rendered Studio Fit Board instead.',
+    isCompositeFallback: true,
+    visualSource: 'studio-board',
+  };
+}
+
 async function tryOnViaDirectGeminiRest(
   apiKey: string,
   profile: BodyProfile,
   items: WardrobeItem[],
   options: TryOnRequestOptions = {},
 ): Promise<TryOnApiResult> {
-  const { onProgress, onCritiqueReady, skipAiImage } = options;
+  const { onProgress, onCritiqueReady, visualMode = 'local-pose' } = options;
   onProgress?.('Step 1/2: Analyzing outfit & skin-tone harmony...');
 
   const [profileInline, ...itemInlines] = await Promise.all([
@@ -331,7 +375,7 @@ async function tryOnViaDirectGeminiRest(
     `You are a Gen Z / Gen Alpha virtual stylist evaluating an outfit try-on for "${profile.name}".`,
     `Skin undertone: ${profile.skinUndertone}. Style preference: ${profile.stylePreference}.`,
     `Selected pieces:\n${itemDescriptions}`,
-    'Return JSON with keys: matchScore (integer 1-100), skinToneHarmony (string), stylistAdvice (string in natural Bahasa Indonesia + Gen-Z fashion terms), colorNotes (string), and visualPrompt (string describing the studio virtual try-on look).',
+    'Return JSON with keys: matchScore (integer 1-100), skinToneHarmony (string), stylistAdvice (string in natural Bahasa Indonesia + Gen-Z fashion terms), and colorNotes (string).',
   ].join('\n\n');
 
   const critiqueParts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> = [];
@@ -366,7 +410,6 @@ async function tryOnViaDirectGeminiRest(
       throw err;
     }
 
-    // Ultra-fast text-only critique fallback (<2KB payload) if uploading images timed out on mobile network
     onProgress?.('Step 1/2: Switching to fast styling analysis...');
     critiquePayload = await postGeminiWithModelFallback(
       apiKey,
@@ -384,9 +427,7 @@ async function tryOnViaDirectGeminiRest(
   }
 
   const critiqueRaw = critiquePayload.candidates?.[0]?.content?.parts?.find((p) => p.text)?.text ?? '{}';
-  const critiqueParsed = extractJsonFromModelText(critiqueRaw) as Partial<TryOnCritique> & {
-    visualPrompt?: string;
-  };
+  const critiqueParsed = extractJsonFromModelText(critiqueRaw) as Partial<TryOnCritique>;
 
   const critique: TryOnCritique = {
     matchScore: Math.max(1, Math.min(100, Number(critiqueParsed.matchScore) || 85)),
@@ -397,77 +438,14 @@ async function tryOnViaDirectGeminiRest(
 
   onCritiqueReady?.(critique);
 
-  let generatedImageUrl: string | null = null;
-  let tryOnImageError: string | null = null;
-  let isCompositeFallback = false;
-
-  if (skipAiImage) {
-    onProgress?.('Step 2/2: Composing Standalone Studio Fit Card...');
-    generatedImageUrl = await renderStudioTryOnComposite(profile, items, critique);
-    isCompositeFallback = true;
-    tryOnImageError = 'Instant Studio Card generated on-device (AI image render skipped).';
-  } else {
-    try {
-      onProgress?.('Step 2/2: Rendering AI Virtual Try-On photo (or Studio Card fallback)...');
-      const vtoParts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> = [];
-      if (profileInline) vtoParts.push({ inlineData: profileInline });
-      for (const part of itemInlines) {
-        if (part) vtoParts.push({ inlineData: part });
-      }
-      vtoParts.push({
-        text: [
-          'Edit the full-body reference photo of the person in the first image so they are wearing the exact outfit pieces provided:',
-          itemDescriptions,
-          `Styling direction: ${critiqueParsed.visualPrompt || 'Natural layered fit, studio editorial lighting, warm alabaster background.'}`,
-          'Preserve the person face, skin tone, proportions, and natural pose faithfully while realistically layering all selected garments and accessories.',
-        ].join('\n'),
-      });
-
-      const imgPayload = await postGeminiWithModelFallback(
-        apiKey,
-        IMAGE_SYNTHESIS_MODELS,
-        {
-          contents: [{ parts: vtoParts }],
-          generationConfig: {
-            imageConfig: {
-              aspectRatio: '3:4',
-            },
-          },
-        },
-        fetch,
-        300,
-        35000,
-      );
-
-      const imgPart = imgPayload.candidates?.[0]?.content?.parts?.find((p) => p.inlineData?.data);
-      if (imgPart?.inlineData?.data) {
-        const mime = imgPart.inlineData.mimeType || 'image/png';
-        generatedImageUrl = `data:${mime};base64,${imgPart.inlineData.data}`;
-      }
-    } catch (err) {
-      const reason = err instanceof Error ? err.message : 'AI image synthesis unavailable';
-      generatedImageUrl = await renderStudioTryOnComposite(profile, items, critique);
-      isCompositeFallback = Boolean(generatedImageUrl);
-      tryOnImageError = isCompositeFallback
-        ? `Generated Standalone Studio Fit Card instead (${reason}).`
-        : reason;
-    }
-
-    if (!generatedImageUrl) {
-      generatedImageUrl = await renderStudioTryOnComposite(profile, items, critique);
-      if (generatedImageUrl) {
-        isCompositeFallback = true;
-        tryOnImageError =
-          tryOnImageError || 'Generated Standalone Studio Fit Card (AI image render returned no frame).';
-      }
-    }
-  }
+  const visual = await buildLocalVisualResult(profile, items, critique, visualMode, onProgress);
 
   return {
     critique,
-    generatedImageUrl,
-    tryOnImageError,
-    isCompositeFallback,
+    generatedImageUrl: visual.generatedImageUrl,
+    tryOnImageError: visual.tryOnImageError,
+    isCompositeFallback: visual.isCompositeFallback,
+    visualSource: visual.visualSource,
   };
 }
 
@@ -509,36 +487,36 @@ export async function requestVirtualTryOn(
   items: WardrobeItem[],
   options: TryOnRequestOptions = {},
 ): Promise<TryOnApiResult> {
-  const { onProgress, onCritiqueReady, skipAiImage } = options;
-  onProgress?.('Connecting to Virtual Stylist...');
+  const { onProgress, onCritiqueReady, visualMode = 'local-pose' } = options;
+  onProgress?.('Step 1/2: Evaluating outfit & skin-tone harmony...');
   const baseUrl = getApiBaseUrl();
   const response = await fetchWithTimeout(
     `${baseUrl}/api/gemini/tryon`,
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ profile, items, skipAiImage: Boolean(skipAiImage) }),
+      body: JSON.stringify({ profile, items }),
     },
-    70000,
+    45000,
   );
 
   const parsed = await parseJsonSafely<TryOnApiResult>(response);
   if (parsed.data?.critique) {
     onCritiqueReady?.(parsed.data.critique);
-    if (!parsed.data.generatedImageUrl) {
-      const compositeUrl = await renderStudioTryOnComposite(profile, items, parsed.data.critique);
-      if (compositeUrl) {
-        return {
-          ...parsed.data,
-          generatedImageUrl: compositeUrl,
-          isCompositeFallback: true,
-          tryOnImageError: parsed.data.tryOnImageError
-            ? `Generated Studio Fit Card instead (${parsed.data.tryOnImageError}).`
-            : 'Generated Studio Fit Card.',
-        };
-      }
-    }
-    return parsed.data;
+    const visual = await buildLocalVisualResult(
+      profile,
+      items,
+      parsed.data.critique,
+      visualMode,
+      onProgress,
+    );
+    return {
+      critique: parsed.data.critique,
+      generatedImageUrl: visual.generatedImageUrl,
+      tryOnImageError: visual.tryOnImageError,
+      isCompositeFallback: visual.isCompositeFallback,
+      visualSource: visual.visualSource,
+    };
   }
 
   if (parsed.isHtmlFallback) {

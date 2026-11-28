@@ -63,7 +63,7 @@ async function generateWithTextFallback(
   ai: GoogleGenAI,
   params: Omit<Parameters<GoogleGenAI['models']['generateContent']>[0], 'model'>,
 ) {
-  const models = ['gemini-4-hydrogen', 'gemini-3.1-flash-lite'] as const;
+  const models = ['gemini-3.1-flash-lite', 'gemini-3.8-flash', 'gemini-4-hydrogen'] as const;
   let lastErr: unknown;
 
   for (let i = 0; i < models.length; i++) {
@@ -255,12 +255,6 @@ async function startServer() {
       if (profilePart) {
         critiqueParts.push({ inlineData: profilePart });
       }
-      for (const item of items) {
-        const imgPart = parseDataUrl((item as { imageUrl?: string }).imageUrl);
-        if (imgPart) {
-          critiqueParts.push({ inlineData: imgPart });
-        }
-      }
 
       critiqueParts.push({
         text: [
@@ -299,55 +293,6 @@ async function startServer() {
         visualPrompt: string;
       };
 
-      let generatedImageUrl: string | null = null;
-      let tryOnImageError: string | null = null;
-
-      if (skipAiImage) {
-        tryOnImageError = 'Instant Studio Card selected (AI photo render skipped).';
-      } else {
-        try {
-        const vtoParts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> = [];
-        if (profilePart) {
-          vtoParts.push({ inlineData: profilePart });
-        }
-        for (const item of items) {
-          const imgPart = parseDataUrl((item as { imageUrl?: string }).imageUrl);
-          if (imgPart) {
-            vtoParts.push({ inlineData: imgPart });
-          }
-        }
-        vtoParts.push({
-          text: [
-            'Edit the full-body reference photo of the person in the first image so they are wearing the exact outfit pieces provided:',
-            itemDescriptions,
-            `Styling direction: ${critique.visualPrompt || 'Natural layered fit, studio editorial lighting, warm alabaster background.'}`,
-            'Preserve the person face, skin tone, proportions, and natural pose faithfully while realistically layering all selected garments and accessories.',
-          ].join('\n'),
-        });
-
-        const imageResp = await ai.models.generateContent({
-          model: 'gemini-3.1-flash-lite-image',
-          contents: { parts: vtoParts },
-          config: {
-            imageConfig: {
-              aspectRatio: '3:4',
-            },
-          },
-        });
-
-        for (const part of imageResp.candidates?.[0]?.content?.parts ?? []) {
-          if (part.inlineData?.data) {
-            const mime = part.inlineData.mimeType || 'image/png';
-            generatedImageUrl = `data:${mime};base64,${part.inlineData.data}`;
-            break;
-          }
-        }
-      } catch (imgErr) {
-        const formatted = formatGeminiError(imgErr);
-        tryOnImageError = formatted.message;
-      }
-      }
-
       res.json({
         critique: {
           matchScore: Math.max(1, Math.min(100, Number(critique.matchScore) || 85)),
@@ -355,8 +300,8 @@ async function startServer() {
           stylistAdvice: critique.stylistAdvice,
           colorNotes: critique.colorNotes,
         },
-        generatedImageUrl,
-        tryOnImageError,
+        generatedImageUrl: null,
+        tryOnImageError: null,
       });
     } catch (err) {
       const formatted = formatGeminiError(err);
