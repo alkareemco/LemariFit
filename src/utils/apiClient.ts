@@ -97,13 +97,101 @@ async function resolveImageToInlineData(
   }
 }
 
+export const TEXT_MULTIMODAL_MODELS = [
+  'gemini-3.8-flash',
+  'gemini-4-hydrogen',
+  'gemini-3.1-flash-lite',
+] as const;
+
+export const IMAGE_SYNTHESIS_MODELS = [
+  'gemini-3.1-flash-lite-image',
+  'gemini-nano-banana-2.1',
+] as const;
+
+export function isModelUnavailableError(status: number, message: string): boolean {
+  if (status === 404) return true;
+  const lower = message.toLowerCase();
+  return (
+    lower.includes('no longer available') ||
+    lower.includes('is not found') ||
+    lower.includes('not supported for generatecontent') ||
+    lower.includes('deprecated') ||
+    (status === 400 && lower.includes('model'))
+  );
+}
+
+export function extractJsonFromModelText<T = Record<string, unknown>>(rawText: string): T {
+  const cleaned = rawText
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+  return JSON.parse(cleaned || '{}') as T;
+}
+
+interface GeminiGenerateContentPayload {
+  error?: { message?: string };
+  candidates?: Array<{
+    content?: {
+      parts?: Array<{
+        text?: string;
+        inlineData?: { data?: string; mimeType?: string };
+      }>;
+    };
+  }>;
+}
+
+export async function postGeminiWithModelFallback(
+  apiKey: string,
+  models: readonly string[],
+  body: Record<string, unknown>,
+  fetchImpl: typeof fetch = fetch,
+): Promise<GeminiGenerateContentPayload> {
+  let lastErrorMessage = 'Gemini API request failed.';
+
+  for (let i = 0; i < models.length; i++) {
+    const model = models[i];
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
+    const response = await fetchImpl(endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': apiKey,
+      },
+      body: JSON.stringify(body),
+    });
+
+    const rawText = await response.text();
+    let payload: GeminiGenerateContentPayload = {};
+    try {
+      payload = JSON.parse(rawText || '{}') as GeminiGenerateContentPayload;
+    } catch {
+      lastErrorMessage = `Unexpected Gemini response (${response.status}).`;
+      if (i < models.length - 1 && response.status === 404) {
+        continue;
+      }
+      throw new Error(lastErrorMessage);
+    }
+
+    if (response.ok) {
+      return payload;
+    }
+
+    lastErrorMessage = payload.error?.message || `Gemini API failed (${response.status}).`;
+    if (i < models.length - 1 && isModelUnavailableError(response.status, lastErrorMessage)) {
+      continue;
+    }
+    throw new Error(lastErrorMessage);
+  }
+
+  throw new Error(lastErrorMessage);
+}
+
 async function scanViaDirectGeminiRest(
   apiKey: string,
   imageBase64: string,
   mimeType: string,
 ): Promise<ScanApiResult> {
-  const endpoint =
-    'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent';
   const promptText = [
     'Analyze this single fashion item or accessory for a Gen Z / Gen Alpha virtual wardrobe app.',
     'Classify it into one main_category: "tops", "outerwear", "bottoms", "modest", "footwear", or "accessories".',
@@ -111,38 +199,22 @@ async function scanViaDirectGeminiRest(
     'Return JSON with: item_name, main_category, sub_category, color_palette, color_hex (CSS hex), pattern_material, aesthetic_vibe (array of 2-3 tags), and warmth_level ("light", "medium", or "warm").',
   ].join(' ');
 
-  const response = await fetch(endpoint, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-goog-api-key': apiKey,
-    },
-    body: JSON.stringify({
-      contents: [
-        {
-          parts: [
-            { inlineData: { mimeType: mimeType || 'image/jpeg', data: imageBase64 } },
-            { text: promptText },
-          ],
-        },
-      ],
-      generationConfig: {
-        responseMimeType: 'application/json',
+  const payload = await postGeminiWithModelFallback(apiKey, TEXT_MULTIMODAL_MODELS, {
+    contents: [
+      {
+        parts: [
+          { inlineData: { mimeType: mimeType || 'image/jpeg', data: imageBase64 } },
+          { text: promptText },
+        ],
       },
-    }),
+    ],
+    generationConfig: {
+      responseMimeType: 'application/json',
+    },
   });
 
-  const payload = (await response.json()) as {
-    error?: { message?: string };
-    candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-  };
-
-  if (!response.ok) {
-    throw new Error(payload.error?.message || `Gemini API failed (${response.status}).`);
-  }
-
   const text = payload.candidates?.[0]?.content?.parts?.find((p) => p.text)?.text ?? '{}';
-  return JSON.parse(text.trim()) as ScanApiResult;
+  return extractJsonFromModelText(text) as ScanApiResult;
 }
 
 async function tryOnViaDirectGeminiRest(
@@ -174,33 +246,17 @@ async function tryOnViaDirectGeminiRest(
     ].join('\n\n'),
   });
 
-  const critiqueEndpoint =
-    'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent';
-  const critiqueRes = await fetch(critiqueEndpoint, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-goog-api-key': apiKey,
+  const critiquePayload = await postGeminiWithModelFallback(apiKey, TEXT_MULTIMODAL_MODELS, {
+    contents: [{ parts: critiqueParts }],
+    generationConfig: {
+      responseMimeType: 'application/json',
     },
-    body: JSON.stringify({
-      contents: [{ parts: critiqueParts }],
-      generationConfig: {
-        responseMimeType: 'application/json',
-      },
-    }),
   });
 
-  const critiquePayload = (await critiqueRes.json()) as {
-    error?: { message?: string };
-    candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-  };
-
-  if (!critiqueRes.ok) {
-    throw new Error(critiquePayload.error?.message || `Gemini critique failed (${critiqueRes.status}).`);
-  }
-
   const critiqueRaw = critiquePayload.candidates?.[0]?.content?.parts?.find((p) => p.text)?.text ?? '{}';
-  const critiqueParsed = JSON.parse(critiqueRaw.trim()) as TryOnCritique;
+  const critiqueParsed = extractJsonFromModelText(critiqueRaw) as Partial<TryOnCritique> & {
+    visualPrompt?: string;
+  };
 
   let generatedImageUrl: string | null = null;
   let tryOnImageError: string | null = null;
@@ -220,29 +276,14 @@ async function tryOnViaDirectGeminiRest(
       ].join('\n'),
     });
 
-    const imageEndpoint =
-      'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image:generateContent';
-    const imgRes = await fetch(imageEndpoint, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': apiKey,
+    const imgPayload = await postGeminiWithModelFallback(apiKey, IMAGE_SYNTHESIS_MODELS, {
+      contents: [{ parts: vtoParts }],
+      generationConfig: {
+        imageConfig: {
+          aspectRatio: '3:4',
+        },
       },
-      body: JSON.stringify({
-        contents: [{ parts: vtoParts }],
-      }),
     });
-
-    const imgPayload = (await imgRes.json()) as {
-      error?: { message?: string };
-      candidates?: Array<{
-        content?: { parts?: Array<{ inlineData?: { data?: string; mimeType?: string } }> };
-      }>;
-    };
-
-    if (!imgRes.ok) {
-      throw new Error(imgPayload.error?.message || `Image synthesis failed (${imgRes.status}).`);
-    }
 
     const imgPart = imgPayload.candidates?.[0]?.content?.parts?.find((p) => p.inlineData?.data);
     if (imgPart?.inlineData?.data) {
