@@ -1,0 +1,9 @@
+{
+  "appId": "com.alkareemco.otd",
+  "appName": "OotdAI",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "https",
+    "cleartext": true
+  }
+}
