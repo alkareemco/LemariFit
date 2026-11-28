@@ -1,0 +1,6 @@
+{
+  "name": "LemariFit",
+  "description": "Mobile-first AI virtual wardrobe, smart locker organizer, daily OOTD engine, and multi-subject virtual try-on stylist.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
