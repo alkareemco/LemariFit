@@ -120,6 +120,18 @@ export function isModelUnavailableError(status: number, message: string): boolea
   );
 }
 
+export function isTransientOverloadError(status: number, message: string): boolean {
+  if (status === 503 || status === 502 || status === 504) return true;
+  const lower = message.toLowerCase();
+  return (
+    lower.includes('high demand') ||
+    lower.includes('overloaded') ||
+    lower.includes('temporarily unavailable') ||
+    lower.includes('try again later') ||
+    lower.includes('unavailable')
+  );
+}
+
 export function extractJsonFromModelText<T = Record<string, unknown>>(rawText: string): T {
   const cleaned = rawText
     .trim()
@@ -141,47 +153,76 @@ interface GeminiGenerateContentPayload {
   }>;
 }
 
+function waitMs(ms: number): Promise<void> {
+  if (ms <= 0) return Promise.resolve();
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 export async function postGeminiWithModelFallback(
   apiKey: string,
   models: readonly string[],
   body: Record<string, unknown>,
   fetchImpl: typeof fetch = fetch,
+  retryDelayMs = 600,
 ): Promise<GeminiGenerateContentPayload> {
   let lastErrorMessage = 'Gemini API request failed.';
 
   for (let i = 0; i < models.length; i++) {
     const model = models[i];
     const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
-    const response = await fetchImpl(endpoint, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': apiKey,
-      },
-      body: JSON.stringify(body),
-    });
 
-    const rawText = await response.text();
-    let payload: GeminiGenerateContentPayload = {};
-    try {
-      payload = JSON.parse(rawText || '{}') as GeminiGenerateContentPayload;
-    } catch {
-      lastErrorMessage = `Unexpected Gemini response (${response.status}).`;
-      if (i < models.length - 1 && response.status === 404) {
-        continue;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const response = await fetchImpl(endpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': apiKey,
+        },
+        body: JSON.stringify(body),
+      });
+
+      const rawText = await response.text();
+      let payload: GeminiGenerateContentPayload = {};
+      try {
+        payload = JSON.parse(rawText || '{}') as GeminiGenerateContentPayload;
+      } catch {
+        lastErrorMessage = `Unexpected Gemini response (${response.status}).`;
+        if (response.status >= 500 && attempt === 0) {
+          await waitMs(retryDelayMs);
+          continue;
+        }
+        if (i < models.length - 1 && (response.status === 404 || response.status >= 500)) {
+          break;
+        }
+        throw new Error(lastErrorMessage);
       }
+
+      if (response.ok) {
+        return payload;
+      }
+
+      lastErrorMessage = payload.error?.message || `Gemini API failed (${response.status}).`;
+
+      if (isModelUnavailableError(response.status, lastErrorMessage)) {
+        if (i < models.length - 1) {
+          break;
+        }
+        throw new Error(lastErrorMessage);
+      }
+
+      if (isTransientOverloadError(response.status, lastErrorMessage)) {
+        if (attempt === 0) {
+          await waitMs(retryDelayMs);
+          continue;
+        }
+        if (i < models.length - 1) {
+          await waitMs(retryDelayMs);
+          break;
+        }
+      }
+
       throw new Error(lastErrorMessage);
     }
-
-    if (response.ok) {
-      return payload;
-    }
-
-    lastErrorMessage = payload.error?.message || `Gemini API failed (${response.status}).`;
-    if (i < models.length - 1 && isModelUnavailableError(response.status, lastErrorMessage)) {
-      continue;
-    }
-    throw new Error(lastErrorMessage);
   }
 
   throw new Error(lastErrorMessage);

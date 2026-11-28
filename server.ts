@@ -48,6 +48,44 @@ function parseDataUrl(input?: string): { mimeType: string; data: string } | null
   return null;
 }
 
+function isTransientServerError(err: unknown): boolean {
+  const msg = (err instanceof Error ? err.message : String(err)).toLowerCase();
+  return (
+    msg.includes('503') ||
+    msg.includes('unavailable') ||
+    msg.includes('high demand') ||
+    msg.includes('overloaded') ||
+    msg.includes('try again later')
+  );
+}
+
+async function generateWithTextFallback(
+  ai: GoogleGenAI,
+  params: Omit<Parameters<GoogleGenAI['models']['generateContent']>[0], 'model'>,
+) {
+  const models = ['gemini-4-hydrogen', 'gemini-3.1-flash-lite'] as const;
+  let lastErr: unknown;
+
+  for (let i = 0; i < models.length; i++) {
+    const model = models[i];
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        return await ai.models.generateContent({ ...params, model });
+      } catch (err) {
+        lastErr = err;
+        if (!isTransientServerError(err)) {
+          throw err;
+        }
+        if (attempt === 0) {
+          await new Promise((r) => setTimeout(r, 600));
+          continue;
+        }
+      }
+    }
+  }
+  throw lastErr;
+}
+
 function formatGeminiError(err: unknown): { status: number; message: string } {
   const rawMessage = err instanceof Error ? err.message : String(err);
   if (rawMessage.includes('PERMISSION_DENIED') || rawMessage.includes('API_KEY_INVALID')) {
@@ -60,6 +98,12 @@ function formatGeminiError(err: unknown): { status: number; message: string } {
     return {
       status: 429,
       message: 'Gemini API quota reached. Try again shortly or upgrade to a billing-enabled API key.',
+    };
+  }
+  if (isTransientServerError(err)) {
+    return {
+      status: 503,
+      message: 'This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.',
     };
   }
   return {
@@ -106,8 +150,7 @@ async function startServer() {
         return;
       }
 
-      const response = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
+      const response = await generateWithTextFallback(ai, {
         contents: {
           parts: [
             {
@@ -227,8 +270,7 @@ async function startServer() {
         ].join('\n\n'),
       });
 
-      const critiqueResponse = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
+      const critiqueResponse = await generateWithTextFallback(ai, {
         contents: { parts: critiqueParts },
         config: {
           responseMimeType: 'application/json',

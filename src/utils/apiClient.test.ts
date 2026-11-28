@@ -4,6 +4,7 @@ import {
   extractJsonFromModelText,
   IMAGE_SYNTHESIS_MODELS,
   isModelUnavailableError,
+  isTransientOverloadError,
   parseJsonSafely,
   postGeminiWithModelFallback,
   TEXT_MULTIMODAL_MODELS,
@@ -77,6 +78,7 @@ test('postGeminiWithModelFallback falls back when first model is unavailable and
     ['gemini-3.8-flash', 'gemini-4-hydrogen'],
     { contents: [] },
     mockFetch,
+    0,
   );
 
   assert.equal(seenUrls.length, 2);
@@ -89,4 +91,52 @@ test('postGeminiWithModelFallback falls back when first model is unavailable and
   assert.equal(parsed.matchScore, 94);
   assert.equal(isModelUnavailableError(404, 'not found'), true);
   assert.equal(isModelUnavailableError(429, 'RESOURCE_EXHAUSTED'), false);
+});
+
+test('postGeminiWithModelFallback retries and falls back on 503 high demand errors', async () => {
+  const seenUrls: string[] = [];
+
+  const mockFetch = (async (input: RequestInfo | URL) => {
+    const url = typeof input === 'string' ? input : input.toString();
+    seenUrls.push(url);
+
+    if (seenUrls.length <= 2) {
+      return new Response(
+        JSON.stringify({
+          error: {
+            message:
+              'This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.',
+          },
+        }),
+        { status: 503, headers: { 'Content-Type': 'application/json' } },
+      );
+    }
+
+    return new Response(
+      JSON.stringify({
+        candidates: [{ content: { parts: [{ text: '{"matchScore":88}' }] } }],
+      }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } },
+    );
+  }) as typeof fetch;
+
+  const payload = await postGeminiWithModelFallback(
+    'AQ.Ab8TestKey',
+    ['gemini-3.8-flash', 'gemini-3.1-flash-lite'],
+    { contents: [] },
+    mockFetch,
+    0,
+  );
+
+  assert.equal(seenUrls.length, 3);
+  assert.ok(seenUrls[0].includes('models/gemini-3.8-flash:generateContent'));
+  assert.ok(seenUrls[1].includes('models/gemini-3.8-flash:generateContent'));
+  assert.ok(seenUrls[2].includes('models/gemini-3.1-flash-lite:generateContent'));
+  assert.equal(isTransientOverloadError(503, 'high demand'), true);
+  assert.equal(
+    extractJsonFromModelText<{ matchScore: number }>(
+      payload.candidates?.[0]?.content?.parts?.[0]?.text || '',
+    ).matchScore,
+    88,
+  );
 });
