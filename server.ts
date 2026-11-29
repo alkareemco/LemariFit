@@ -68,16 +68,22 @@ async function generateWithTextFallback(
 
   for (let i = 0; i < models.length; i++) {
     const model = models[i];
-    for (let attempt = 0; attempt < 2; attempt++) {
+    const maxAttempts = i === 0 ? 2 : 1;
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
       try {
-        return await ai.models.generateContent({ ...params, model });
+        return await Promise.race([
+          ai.models.generateContent({ ...params, model }),
+          new Promise<never>((_, reject) =>
+            setTimeout(() => reject(new Error('503 model timed out')), 12000),
+          ),
+        ]);
       } catch (err) {
         lastErr = err;
         if (!isTransientServerError(err)) {
           throw err;
         }
-        if (attempt === 0) {
-          await new Promise((r) => setTimeout(r, 600));
+        if (attempt + 1 < maxAttempts) {
+          await new Promise((r) => setTimeout(r, 400));
           continue;
         }
       }
@@ -261,7 +267,7 @@ async function startServer() {
           `You are a Gen Z / Gen Alpha virtual stylist evaluating an outfit try-on for "${profile.name}".`,
           `Skin undertone: ${profile.skinUndertone}. Style preference: ${profile.stylePreference}.`,
           `Selected pieces:\n${itemDescriptions}`,
-          'Evaluate how cohesive the outfit is, whether the color palette complements their skin undertone (especially if borrowing clothes), and give honest, encouraging, trendy stylist advice mixing crisp Bahasa Indonesia & Gen-Z fashion terms naturally.',
+          'Evaluate how cohesive the outfit is on a percentage scale (matchScore 0-100, e.g., 74-96 for cohesive outfits, never a 1-10 score), whether the color palette complements their skin undertone (especially if borrowing clothes), and give honest, encouraging, trendy stylist advice mixing crisp Bahasa Indonesia & Gen-Z fashion terms naturally.',
           'Also output a concise visualPrompt describing this exact person wearing all selected pieces naturally in a clean warm studio lookbook photo.',
         ].join('\n\n'),
       });

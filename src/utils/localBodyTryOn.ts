@@ -177,16 +177,16 @@ export function computeBodyAnchorLayout(
     },
     top: {
       cx: shoulderMid.x * 0.55 + hipMid.x * 0.45,
-      cy: shoulderMid.y + torsoHeight * 0.48,
-      width: shoulderSpan * 1.24,
-      height: torsoHeight * 1.18,
+      cy: shoulderMid.y + torsoHeight * 0.36,
+      width: shoulderSpan * 1.34,
+      height: torsoHeight * 1.34,
       angle: torsoAngle,
     },
     outerwear: {
       cx: shoulderMid.x * 0.55 + hipMid.x * 0.45,
-      cy: shoulderMid.y + torsoHeight * 0.5,
-      width: shoulderSpan * 1.34,
-      height: torsoHeight * 1.26,
+      cy: shoulderMid.y + torsoHeight * 0.36,
+      width: shoulderSpan * 1.48,
+      height: torsoHeight * 1.44,
       angle: torsoAngle,
     },
     onePiece: {
@@ -669,7 +669,22 @@ function loadImage(src?: string): Promise<HTMLImageElement | null> {
   });
 }
 
-function makeCutoutCanvas(img: HTMLImageElement): { canvas: HTMLCanvasElement; isPhotoCutout: boolean } {
+async function makeCutoutCanvasAsync(
+  img: HTMLImageElement,
+  useNeural: boolean = true,
+): Promise<{ canvas: HTMLCanvasElement; isPhotoCutout: boolean }> {
+  if (useNeural) {
+    try {
+      const { segmentGarmentWithRmbg } = await import('./rmbgSegmenter');
+      const neuralCutout = await segmentGarmentWithRmbg(img);
+      if (neuralCutout) {
+        return { canvas: neuralCutout, isPhotoCutout: true };
+      }
+    } catch {
+      // Fallback cleanly to edge-aware border flood-fill
+    }
+  }
+
   const maxDim = 512;
   const scale = Math.min(1, maxDim / Math.max(1, img.width, img.height));
   const w = Math.max(1, Math.round(img.width * scale));
@@ -979,9 +994,9 @@ function drawTopWithPoseParts(
 
   // 2. Smooth fitted arm-capsule sleeves (no protruding flat-lay corners)
   const isLongSleeve = options.isOuterwear || torsoH > w * 0.55;
-  const armReach = options.isOuterwear ? 0.92 : 0.42;
-  const sleeveRadius = layout.shoulderSpan * (options.isOuterwear ? 0.22 : 0.185);
-  const sleeveH = Math.round(torsoH * (isLongSleeve ? 0.78 : 0.52));
+  const armReach = options.isOuterwear ? 0.94 : 0.46;
+  const sleeveRadius = layout.shoulderSpan * (options.isOuterwear ? 0.27 : 0.23);
+  const sleeveH = Math.round(torsoH * (isLongSleeve ? 0.8 : 0.54));
 
   if (structure.torsoLeft > w * 0.08) {
     drawSleeveCapsule(
@@ -994,8 +1009,8 @@ function drawTopWithPoseParts(
       {
         ...layout.viewerRightArm,
         shoulder: {
-          x: layout.viewerRightArm.shoulder.x - layout.shoulderSpan * 0.03,
-          y: layout.viewerRightArm.shoulder.y - layout.torsoHeight * 0.03,
+          x: layout.viewerRightArm.shoulder.x - layout.shoulderSpan * 0.05,
+          y: layout.viewerRightArm.shoulder.y - layout.torsoHeight * 0.14,
         },
       },
       armReach,
@@ -1014,8 +1029,8 @@ function drawTopWithPoseParts(
       {
         ...layout.viewerLeftArm,
         shoulder: {
-          x: layout.viewerLeftArm.shoulder.x + layout.shoulderSpan * 0.03,
-          y: layout.viewerLeftArm.shoulder.y - layout.torsoHeight * 0.03,
+          x: layout.viewerLeftArm.shoulder.x + layout.shoulderSpan * 0.05,
+          y: layout.viewerLeftArm.shoulder.y - layout.torsoHeight * 0.14,
         },
       },
       armReach,
@@ -1190,9 +1205,72 @@ export interface LocalTryOnRenderResult {
   poseDetected: boolean;
 }
 
+export async function detectPoseLayoutFromDataUrl(
+  src: string,
+): Promise<{ width: number; height: number; layout: BodyAnchorLayout | null }> {
+  const targetW = 720;
+  const targetH = 960;
+  const img = await loadImage(src);
+  if (!img || typeof document === 'undefined') {
+    return { width: targetW, height: targetH, layout: null };
+  }
+
+  const canvas = document.createElement('canvas');
+  canvas.width = targetW;
+  canvas.height = targetH;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return { width: targetW, height: targetH, layout: null };
+
+  const imgRatio = img.width / Math.max(1, img.height);
+  const boxRatio = targetW / targetH;
+  let drawW = targetW;
+  let drawH = targetH;
+  let drawX = 0;
+  let drawY = 0;
+  if (imgRatio > boxRatio) {
+    drawH = targetH;
+    drawW = targetH * imgRatio;
+    drawX = -(drawW - targetW) / 2;
+  } else {
+    drawW = targetW;
+    drawH = targetW / Math.max(0.01, imgRatio);
+    drawY = -(drawH - targetH) / 4;
+  }
+  ctx.drawImage(img, drawX, drawY, drawW, drawH);
+
+  try {
+    const landmarker = await getPoseLandmarker();
+    const detection = landmarker.detect(canvas);
+    const firstPose = detection.landmarks?.[0];
+    const layout = firstPose ? computeBodyAnchorLayout(firstPose, targetW, targetH) : null;
+    detection.close();
+    return { width: targetW, height: targetH, layout };
+  } catch {
+    return { width: targetW, height: targetH, layout: null };
+  }
+}
+
+function isDrapedHijabItem(item: WardrobeItem): boolean {
+  const isHeadwear = item.isHijabOrHeadwear || (item.locker === 'modest' && !item.isOnePiece);
+  if (!isHeadwear) return false;
+  const label = `${item.name} ${item.subCategory}`.toLowerCase();
+  return (
+    label.includes('hijab') ||
+    label.includes('pashmina') ||
+    label.includes('khimar') ||
+    label.includes('bergo')
+  );
+}
+
+export interface LocalTryOnOptions {
+  onProgress?: (stage: string) => void;
+  neuralBudgetMs?: number;
+}
+
 export async function renderLocalPoseTryOn(
   profile: BodyProfile,
   items: WardrobeItem[],
+  options: LocalTryOnOptions = {},
 ): Promise<LocalTryOnRenderResult> {
   if (typeof document === 'undefined' || items.length === 0) {
     return { imageUrl: null, poseDetected: false };
@@ -1235,6 +1313,7 @@ export async function renderLocalPoseTryOn(
   let legMaskCanvas: HTMLCanvasElement | null = null;
 
   try {
+    options.onProgress?.('Local Neural AI: Mapping body landmarks (MediaPipe Pose)...');
     const landmarker = await getPoseLandmarker();
     const detection = landmarker.detect(baseCanvas);
     const firstPose = detection.landmarks?.[0];
@@ -1263,20 +1342,58 @@ export async function renderLocalPoseTryOn(
     return { imageUrl: null, poseDetected: false };
   }
 
-  const cutouts = await Promise.all(
-    items.map(async (item) => {
-      const img = await loadImage(item.imageUrl);
-      if (img) {
-        const res = makeCutoutCanvas(img);
-        return { item, canvas: res.canvas, isPhotoCutout: res.isPhotoCutout };
-      }
-      return {
+  const hasUpperCover = items.some(
+    (item) => item.locker === 'outerwear' || (item.locker === 'modest' && item.isOnePiece),
+  );
+  const visibleItems = items.filter((item) => !(hasUpperCover && item.locker === 'tops'));
+
+  const neuralStart = Date.now();
+  const neuralBudgetMs = options.neuralBudgetMs ?? 25000;
+  const priorityOrder: Record<string, number> = {
+    outerwear: 0,
+    modest: 1,
+    bottoms: 2,
+    tops: 3,
+    accessories: 4,
+    footwear: 5,
+  };
+  const orderedItems = [...visibleItems].sort(
+    (a, b) => (priorityOrder[a.locker] ?? 9) - (priorityOrder[b.locker] ?? 9),
+  );
+  const loadedImages = await Promise.all(orderedItems.map((item) => loadImage(item.imageUrl)));
+
+  const cutouts: Array<{ item: WardrobeItem; canvas: HTMLCanvasElement; isPhotoCutout: boolean }> = [];
+  for (let i = 0; i < orderedItems.length; i++) {
+    const item = orderedItems[i];
+    const img = loadedImages[i];
+    if (!img) {
+      cutouts.push({
         item,
         canvas: makeSilhouetteGarmentFallback(item),
         isPhotoCutout: true,
-      };
-    }),
-  );
+      });
+      continue;
+    }
+
+    // Hijab draping extracts a central chiffon texture swatch, so skip full U-Net segmentation
+    if (isDrapedHijabItem(item)) {
+      const maxDim = 360;
+      const scale = Math.min(1, maxDim / Math.max(1, img.width, img.height));
+      const swatch = document.createElement('canvas');
+      swatch.width = Math.max(1, Math.round(img.width * scale));
+      swatch.height = Math.max(1, Math.round(img.height * scale));
+      swatch.getContext('2d')?.drawImage(img, 0, 0, swatch.width, swatch.height);
+      cutouts.push({ item, canvas: swatch, isPhotoCutout: true });
+      continue;
+    }
+
+    const withinBudget = Date.now() - neuralStart < neuralBudgetMs;
+    if (withinBudget) {
+      options.onProgress?.(`Local Neural AI: Segmenting ${item.name} (RMBG-1.4)...`);
+    }
+    const res = await makeCutoutCanvasAsync(img, withinBudget);
+    cutouts.push({ item, canvas: res.canvas, isPhotoCutout: res.isPhotoCutout });
+  }
 
   const bottomsList = cutouts.filter((c) => c.item.locker === 'bottoms');
   const onePieceList = cutouts.filter((c) => c.item.locker === 'modest' && c.item.isOnePiece);

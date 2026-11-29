@@ -91,9 +91,9 @@ export function TryOnStudioView({
   onOpenProfiles,
 }: TryOnStudioViewProps) {
   const [isGenerating, setIsGenerating] = useState(false);
-  const [visualMode, setVisualMode] = useState<TryOnVisualMode>('local-pose');
+  const [visualMode, setVisualMode] = useState<TryOnVisualMode>('hf-diffusion');
   const [stageMessage, setStageMessage] = useState<string>(
-    'Fitting garments on-device with Local Pose AI & checking color harmony.',
+    'Photorealistic HuggingFace AI Try-On with on-device RMBG-1.4 & Pose AI backup.',
   );
   const [critique, setCritique] = useState<TryOnCritique | null>(null);
   const [generatedImageUrl, setGeneratedImageUrl] = useState<string | null>(null);
@@ -425,28 +425,39 @@ export function TryOnStudioView({
             )}
           </div>
 
-          <div className="mt-4 grid grid-cols-2 gap-1.5 rounded-2xl border border-gray-200 bg-[#FAFAFA] p-1">
+          <div className="mt-4 grid grid-cols-3 gap-1.5 rounded-2xl border border-gray-200 bg-[#FAFAFA] p-1">
+            <button
+              type="button"
+              onClick={() => setVisualMode('hf-diffusion')}
+              className={`min-h-[40px] rounded-xl px-2 py-2 text-[11px] font-semibold transition-colors ${
+                visualMode === 'hf-diffusion'
+                  ? 'bg-gray-900 text-white'
+                  : 'text-gray-600 hover:text-gray-900'
+              }`}
+            >
+              HF AI Try-On
+            </button>
             <button
               type="button"
               onClick={() => setVisualMode('local-pose')}
-              className={`min-h-[40px] rounded-xl px-3 py-2 text-xs font-semibold transition-colors ${
+              className={`min-h-[40px] rounded-xl px-2 py-2 text-[11px] font-semibold transition-colors ${
                 visualMode === 'local-pose'
                   ? 'bg-gray-900 text-white'
                   : 'text-gray-600 hover:text-gray-900'
               }`}
             >
-              AI Body Fit (Local)
+              Local Neural AI
             </button>
             <button
               type="button"
               onClick={() => setVisualMode('studio-board')}
-              className={`min-h-[40px] rounded-xl px-3 py-2 text-xs font-semibold transition-colors ${
+              className={`min-h-[40px] rounded-xl px-2 py-2 text-[11px] font-semibold transition-colors ${
                 visualMode === 'studio-board'
                   ? 'bg-gray-900 text-white'
                   : 'text-gray-600 hover:text-gray-900'
               }`}
             >
-              Studio Fit Board
+              Studio Board
             </button>
           </div>
 

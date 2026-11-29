@@ -51,6 +51,10 @@ jobs:
             echo "VITE_API_BASE_URL=${{ secrets.VITE_API_BASE_URL }}" >> .env
             echo "VITE_API_BASE_URL=${{ secrets.VITE_API_BASE_URL }}" >> .env.local
           fi
+          if [ -n "${{ secrets.HF_TOKEN }}" ]; then
+            echo "VITE_HF_TOKEN=${{ secrets.HF_TOKEN }}" >> .env
+            echo "VITE_HF_TOKEN=${{ secrets.HF_TOKEN }}" >> .env.local
+          fi
 
       - name: Build web app
         run: |
