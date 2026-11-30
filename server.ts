@@ -450,7 +450,7 @@ async function startServer() {
               method: 'POST',
               headers: { 'Content-Type': 'application/json', ...hfHeaders },
               body: JSON.stringify({
-                data: [files[0], files[1], extras, prompt, 'Consistance', 0, true, 1, 6, 1, true, true, false, 32, 0, 'qwen', false, true, 0.35],
+                data: [files[0], files[1], extras, prompt, 'None', 0, true, 1, 6, 0, false, true, false, 32, 0, 'qwen', false, true, 0.35],
               }),
             });
             if (!callRes.ok) throw new Error(`Qwen Rapid AIO failed (${callRes.status})`);
@@ -475,7 +475,7 @@ async function startServer() {
             const callRes = await fetch(`${host}/gradio_api/call/infer`, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json', ...hfHeaders },
-              body: JSON.stringify({ data: [gallery, prompt, 0, true, 1, 6, 256, 256, false, 1] }),
+              body: JSON.stringify({ data: [gallery, prompt, 0, true, 1, 6, 1024, 768, false, 1] }),
             });
             if (!callRes.ok) throw new Error(`Qwen Turbo failed (${callRes.status})`);
             const { event_id } = (await callRes.json()) as { event_id?: string };

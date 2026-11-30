@@ -81,6 +81,8 @@ test('buildQwenOutfitPrompt preserves inner tee alongside open outerwear and inc
   assert.ok(prompt.includes('#1E293B'));
   assert.ok(prompt.includes('OPEN/UNZIPPED'));
   assert.ok(prompt.includes('bag'));
+  assert.ok(prompt.includes('head-to-toe framing'));
+  assert.ok(prompt.includes('DO NOT crop, zoom in, or turn into a close-up portrait'));
   assert.ok(prompt.includes('original background'));
   assert.equal(prompt.includes('studio background'), false);
   assert.ok(prompt.includes('without hallucinating white shirts'));

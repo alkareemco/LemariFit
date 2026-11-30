@@ -1,5 +1,9 @@
 import type { BodyProfile, WardrobeItem } from '../types/wardrobe';
 import { isHijabSubCategoryOrLabel } from './wardrobeRules';
+import {
+  validateFullBodyPoseLandmarks,
+  type AvatarPoseValidationResult,
+} from './avatarValidation';
 
 export interface PoseLandmark {
   x: number;
@@ -617,46 +621,61 @@ function computeAlphaBounds(
 
 let cachedPoseLandmarkerPromise: Promise<import('@mediapipe/tasks-vision').PoseLandmarker> | null =
   null;
+let cachedAvatarValidatorPromise: Promise<import('@mediapipe/tasks-vision').PoseLandmarker> | null =
+  null;
+
+async function createPoseLandmarker(
+  outputSegmentationMasks: boolean,
+): Promise<import('@mediapipe/tasks-vision').PoseLandmarker> {
+  const { FilesetResolver, PoseLandmarker } = await import('@mediapipe/tasks-vision');
+
+  let vision;
+  try {
+    vision = await FilesetResolver.forVisionTasks('./mediapipe/wasm');
+  } catch {
+    vision = await FilesetResolver.forVisionTasks(
+      'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@latest/wasm',
+    );
+  }
+
+  try {
+    return await PoseLandmarker.createFromOptions(vision, {
+      baseOptions: {
+        modelAssetPath: './mediapipe/models/pose_landmarker_lite.task',
+        delegate: 'CPU',
+      },
+      runningMode: 'IMAGE',
+      numPoses: 1,
+      outputSegmentationMasks,
+    });
+  } catch {
+    return await PoseLandmarker.createFromOptions(vision, {
+      baseOptions: {
+        modelAssetPath:
+          'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task',
+        delegate: 'CPU',
+      },
+      runningMode: 'IMAGE',
+      numPoses: 1,
+      outputSegmentationMasks,
+    });
+  }
+}
 
 async function getPoseLandmarker(): Promise<import('@mediapipe/tasks-vision').PoseLandmarker> {
   if (!cachedPoseLandmarkerPromise) {
-    cachedPoseLandmarkerPromise = (async () => {
-      const { FilesetResolver, PoseLandmarker } = await import('@mediapipe/tasks-vision');
-
-      let vision;
-      try {
-        vision = await FilesetResolver.forVisionTasks('./mediapipe/wasm');
-      } catch {
-        vision = await FilesetResolver.forVisionTasks(
-          'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@latest/wasm',
-        );
-      }
-
-      try {
-        return await PoseLandmarker.createFromOptions(vision, {
-          baseOptions: {
-            modelAssetPath: './mediapipe/models/pose_landmarker_lite.task',
-            delegate: 'CPU',
-          },
-          runningMode: 'IMAGE',
-          numPoses: 1,
-          outputSegmentationMasks: true,
-        });
-      } catch {
-        return await PoseLandmarker.createFromOptions(vision, {
-          baseOptions: {
-            modelAssetPath:
-              'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task',
-            delegate: 'CPU',
-          },
-          runningMode: 'IMAGE',
-          numPoses: 1,
-          outputSegmentationMasks: true,
-        });
-      }
-    })();
+    cachedPoseLandmarkerPromise = createPoseLandmarker(true);
   }
   return cachedPoseLandmarkerPromise;
+}
+
+async function getAvatarValidatorLandmarker(): Promise<
+  import('@mediapipe/tasks-vision').PoseLandmarker
+> {
+  if (!cachedAvatarValidatorPromise) {
+    cachedAvatarValidatorPromise = createPoseLandmarker(false);
+  }
+  return cachedAvatarValidatorPromise;
 }
 
 function loadImage(src?: string): Promise<HTMLImageElement | null> {
@@ -1243,6 +1262,53 @@ export async function detectPoseLayoutFromDataUrl(
     return { width: targetW, height: targetH, layout };
   } catch {
     return { width: targetW, height: targetH, layout: null };
+  }
+}
+
+export async function validateFullBodyAvatarFromDataUrl(
+  src: string,
+): Promise<AvatarPoseValidationResult> {
+  const img = await loadImage(src);
+  if (!img || typeof document === 'undefined') {
+    return validateFullBodyPoseLandmarks(null);
+  }
+
+  // Fixed 720x960 letterbox (contain) keeps MediaPipe buffer stable while never cropping top/bottom edges
+  const targetW = 720;
+  const targetH = 960;
+  const canvas = document.createElement('canvas');
+  canvas.width = targetW;
+  canvas.height = targetH;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return validateFullBodyPoseLandmarks(null);
+
+  ctx.fillStyle = '#F5F5F5';
+  ctx.fillRect(0, 0, targetW, targetH);
+
+  const scale = Math.min(targetW / Math.max(1, img.width), targetH / Math.max(1, img.height));
+  const drawW = Math.max(1, Math.round(img.width * scale));
+  const drawH = Math.max(1, Math.round(img.height * scale));
+  const drawX = Math.round((targetW - drawW) / 2);
+  const drawY = Math.round((targetH - drawH) / 2);
+  ctx.drawImage(img, drawX, drawY, drawW, drawH);
+
+  try {
+    const landmarker = await getAvatarValidatorLandmarker();
+    const detection = landmarker.detect(canvas);
+    const rawPose = detection.landmarks?.[0] ?? null;
+    const remapped = rawPose
+      ? rawPose.map((pt) => ({
+          ...pt,
+          x: (pt.x * targetW - drawX) / drawW,
+          y: (pt.y * targetH - drawY) / drawH,
+        }))
+      : null;
+    const result = validateFullBodyPoseLandmarks(remapped);
+    detection.close();
+    return result;
+  } catch {
+    cachedAvatarValidatorPromise = null;
+    return validateFullBodyPoseLandmarks(null);
   }
 }
 

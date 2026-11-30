@@ -1,8 +1,10 @@
 import { useState, type ChangeEvent, type FormEvent } from 'react';
-import { Camera, Plus, Sparkles, Trash2, Upload, X } from 'lucide-react';
+import { AlertTriangle, Camera, CheckCircle2, Plus, Sparkles, Trash2, Upload, X } from 'lucide-react';
 import { SKIN_UNDERTONES } from '../data/taxonomy';
 import type { BodyProfile, LookbookEntry } from '../types/wardrobe';
+import type { AvatarPoseValidationResult } from '../utils/avatarValidation';
 import { fileToCompressedDataUrl } from '../utils/imageUtils';
+import { validateFullBodyAvatarFromDataUrl } from '../utils/localBodyTryOn';
 import { validateBodyProfileInput } from '../utils/wardrobeRules';
 import { GarmentVisual } from './GarmentVisual';
 
@@ -30,22 +32,48 @@ export function ProfilesLookbookView({
   const [stylePreference, setStylePreference] = useState('Streetwear & Clean Girl');
   const [notes, setNotes] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
+  const [isValidatingPhoto, setIsValidatingPhoto] = useState(false);
+  const [avatarValidation, setAvatarValidation] = useState<AvatarPoseValidationResult | null>(null);
   const [isSaving, setIsSaving] = useState(false);
 
   const handlePhotoUpload = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
     setFormError(null);
+    setAvatarValidation(null);
+    setIsValidatingPhoto(true);
     try {
       const compressed = await fileToCompressedDataUrl(file, 1024, 0.86);
-      setPhotoDataUrl(compressed);
+      const check = await validateFullBodyAvatarFromDataUrl(compressed);
+      setAvatarValidation(check);
+      if (!check.valid) {
+        setPhotoDataUrl('');
+        setFormError(
+          check.reason ||
+            'Foto ditolak: Foto harus full-body (kepala sampai kaki) seperti foto demo. Silakan foto atau upload ulang.',
+        );
+      } else {
+        setPhotoDataUrl(compressed);
+      }
     } catch (err) {
+      setPhotoDataUrl('');
       setFormError(err instanceof Error ? err.message : 'Failed to load profile photo.');
+    } finally {
+      setIsValidatingPhoto(false);
     }
   };
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    if (isValidatingPhoto) {
+      setFormError('Tunggu proses scan foto full-body selesai.');
+      return;
+    }
+    if (avatarValidation && !avatarValidation.valid) {
+      setFormError(avatarValidation.reason || 'Foto avatar wajib full-body dari kepala sampai kaki.');
+      return;
+    }
     const check = validateBodyProfileInput({
       name,
       photoDataUrl,
@@ -73,6 +101,7 @@ export function ProfilesLookbookView({
       setPhotoDataUrl('');
       setNotes('');
       setFormError(null);
+      setAvatarValidation(null);
       setShowAddForm(false);
     } finally {
       setIsSaving(false);
@@ -111,27 +140,67 @@ export function ProfilesLookbookView({
             <h2 className="text-base font-semibold text-gray-900">New Full-Body Model</h2>
             <div className="mt-4 grid grid-cols-1 gap-5 md:grid-cols-12">
               <div className="md:col-span-4">
-                <div className="flex aspect-[3/4] w-full flex-col items-center justify-center overflow-hidden rounded-2xl border border-gray-200 bg-[#FAFAFA]">
+                <div className="relative flex aspect-[3/4] w-full flex-col items-center justify-center overflow-hidden rounded-2xl border border-gray-200 bg-[#FAFAFA]">
                   {photoDataUrl ? (
                     <img
                       src={photoDataUrl}
                       alt="Profile preview"
-                      className="h-full w-full object-cover"
+                      className="h-full w-full object-contain bg-[#F6F6F7]"
                     />
                   ) : (
                     <div className="p-4 text-center">
                       <Camera className="mx-auto h-7 w-7 text-gray-400" />
-                      <p className="mt-2 text-xs font-medium text-gray-600">
-                        Upload clear full-body photo
+                      <p className="mt-2 text-xs font-semibold text-gray-800">
+                        Wajib Foto Full-Body (Kepala–Kaki)
+                      </p>
+                      <p className="mt-1 text-[11px] leading-relaxed text-gray-500">
+                        Berdiri tegak penuh dari kepala hingga sepatu seperti foto demo Alya agar hasil Try-On konsisten dan tidak terpotong close-up.
+                      </p>
+                    </div>
+                  )}
+
+                  {isValidatingPhoto && (
+                    <div className="absolute inset-0 flex flex-col items-center justify-center bg-gray-950/60 p-4 text-center text-white backdrop-blur-[1px]">
+                      <div className="h-8 w-8 animate-spin rounded-full border-3 border-white/30 border-t-[#BEF264]" />
+                      <p className="mt-3 text-xs font-semibold text-[#BEF264]">
+                        Memindai Pose Full-Body...
+                      </p>
+                      <p className="mt-1 text-[11px] text-white/85">
+                        Cek kepala, bahu, pinggul &amp; kaki · Estimasi ±1–3 dtk
                       </p>
                     </div>
                   )}
                 </div>
 
+                {avatarValidation && (
+                  <div
+                    className={`mt-2.5 rounded-xl border p-2.5 text-[11px] ${
+                      avatarValidation.valid
+                        ? 'border-lime-300 bg-[#BEF264]/30 text-gray-900'
+                        : 'border-red-200 bg-red-50 text-red-900'
+                    }`}
+                  >
+                    <div className="flex items-start gap-1.5 font-semibold">
+                      {avatarValidation.valid ? (
+                        <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-lime-700" />
+                      ) : (
+                        <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-red-600" />
+                      )}
+                      <span>{avatarValidation.summary}</span>
+                    </div>
+                    <div className="mt-1.5 grid grid-cols-2 gap-1 text-[10px]">
+                      <span>{avatarValidation.detectedParts.head ? '✓ Kepala' : '✗ Kepala'}</span>
+                      <span>{avatarValidation.detectedParts.torso ? '✓ Bahu' : '✗ Bahu'}</span>
+                      <span>{avatarValidation.detectedParts.hips ? '✓ Pinggul' : '✗ Pinggul'}</span>
+                      <span>{avatarValidation.detectedParts.ankles ? '✓ Kaki/Sepatu' : '✗ Kaki/Sepatu'}</span>
+                    </div>
+                  </div>
+                )}
+
                 <div className="mt-3 flex flex-wrap gap-2">
                   <label className="inline-flex min-h-[44px] flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-gray-900 px-3 py-2 text-xs font-semibold text-white">
                     <Camera className="h-3.5 w-3.5" />
-                    <span>Camera</span>
+                    <span>{avatarValidation && !avatarValidation.valid ? 'Foto Ulang' : 'Camera'}</span>
                     <input
                       type="file"
                       accept="image/*"
@@ -143,7 +212,7 @@ export function ProfilesLookbookView({
 
                   <label className="inline-flex min-h-[44px] flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-gray-200 bg-white px-3 py-2 text-xs font-semibold text-gray-800">
                     <Upload className="h-3.5 w-3.5" />
-                    <span>Gallery</span>
+                    <span>{avatarValidation && !avatarValidation.valid ? 'Upload Ulang' : 'Gallery'}</span>
                     <input
                       type="file"
                       accept="image/*"
@@ -231,10 +300,10 @@ export function ProfilesLookbookView({
                   </button>
                   <button
                     type="submit"
-                    disabled={isSaving}
-                    className="min-h-[44px] rounded-xl bg-[#BEF264] px-5 py-2 text-xs font-semibold text-[#111827] hover:bg-[#A3E635]"
+                    disabled={isSaving || isValidatingPhoto || !photoDataUrl}
+                    className="min-h-[44px] rounded-xl bg-[#BEF264] px-5 py-2 text-xs font-semibold text-[#111827] hover:bg-[#A3E635] disabled:cursor-not-allowed disabled:opacity-45"
                   >
-                    {isSaving ? 'Saving...' : 'Save Profile'}
+                    {isSaving ? 'Saving...' : isValidatingPhoto ? 'Scanning Pose...' : 'Save Profile'}
                   </button>
                 </div>
               </div>

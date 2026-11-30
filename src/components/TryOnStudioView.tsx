@@ -478,7 +478,7 @@ export function TryOnStudioView({
                 src={generatedImageUrl}
                 alt={`Virtual Try-On result for ${resolved.profile?.name ?? 'model'}`}
                 referrerPolicy="no-referrer"
-                className="aspect-[3/4] w-full object-cover"
+                className="aspect-[3/4] w-full bg-[#F6F6F7] object-contain"
               />
             ) : (
               <div className="grid grid-cols-2 items-start gap-3 p-3.5">

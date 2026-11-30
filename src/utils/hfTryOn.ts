@@ -127,12 +127,12 @@ export function buildQwenOutfitPrompt(items: WardrobeItem[]): {
   });
 
   const prompt = [
-    'Photorealistic fashion lookbook edit of Image 1.',
-    'Strictly preserve the exact person identity, face, facial features, expression, skin tone, body proportions, natural pose, and original background, environment, and lighting from Image 1.',
+    'Photorealistic full-body fashion lookbook edit of Image 1.',
+    'Strictly maintain Image 1 exact wide full-body camera distance, head-to-toe framing, zoom level, aspect ratio, natural standing pose, facial identity, skin tone, body proportions, and original background and lighting — DO NOT crop, zoom in, or turn into a close-up portrait.',
     clauses.length > 0
-      ? `Outfit styling: ${clauses.join('; ')}.`
+      ? `Replace ONLY the selected worn items naturally: ${clauses.join('; ')}.`
       : 'Keep the person styled cleanly in cohesive modern fashion.',
-    'Every garment must match the exact reference photo color, hue, print/pattern, fabric texture, and silhouette without hallucinating white shirts or wrong colors.',
+    'Every garment must match the exact reference photo color, hue, print/pattern, fabric texture, and full-length silhouette without hallucinating white shirts or wrong colors.',
   ].join(' ');
 
   return { photoItems, prompt };
@@ -434,13 +434,13 @@ async function callQwenAet256Host(
         img2,
         extras,
         prompt,
-        'Consistance',
+        'None',
         0,
         true,
         1,
         steps,
-        1,
-        true,
+        0,
+        false,
         true,
         false,
         32,
@@ -470,12 +470,19 @@ async function callQwenAet256Host(
   );
 }
 
+function snapDimTo32(val: number, fallback: number): number {
+  const safe = Number.isFinite(val) && val > 0 ? val : fallback;
+  const clamped = Math.max(512, Math.min(1280, safe));
+  return Math.round(clamped / 32) * 32;
+}
+
 async function callQwenTurboLightningHost(
   personBlob: Blob,
   garmentBlobs: Blob[],
   prompt: string,
   steps: number = 6,
   timeoutMs: number = 55000,
+  targetSize: { width: number; height: number } = { width: 768, height: 1024 },
 ): Promise<string> {
   const uploaded = await Promise.all([
     uploadGradioFile(QWEN_TURBO_HOST, '/gradio_api/upload', '/gradio_api/file=', personBlob, 'person.jpg'),
@@ -484,6 +491,8 @@ async function callQwenTurboLightningHost(
     ),
   ]);
 
+  const outW = snapDimTo32(targetSize.width, 768);
+  const outH = snapDimTo32(targetSize.height, 1024);
   const gallery = uploaded.map((fileData) => ({ image: fileData, caption: null }));
   const callRes = await fetch(`${QWEN_TURBO_HOST}/gradio_api/call/infer`, {
     method: 'POST',
@@ -492,7 +501,7 @@ async function callQwenTurboLightningHost(
       ...getHfHeaders(),
     },
     body: JSON.stringify({
-      data: [gallery, prompt, 0, true, 1, steps, 256, 256, false, 1],
+      data: [gallery, prompt, 0, true, 1, steps, outH, outW, false, 1],
     }),
   });
 
@@ -869,7 +878,7 @@ async function runQwenMirrors(
 
   if (garmentBlobs.length > 0) {
     try {
-      onProgress?.(`${stageLabel} (Qwen Rapid-AIO Consistance)...`);
+      onProgress?.(`${stageLabel} (Qwen Rapid-AIO Full-Body)...`);
       return await callQwenAet256Host(personInfo.blob, garmentBlobs, prompt, steps, 55000);
     } catch (err) {
       lastError = err instanceof Error ? err : new Error(String(err));
@@ -877,7 +886,14 @@ async function runQwenMirrors(
 
     try {
       onProgress?.(`${stageLabel} (Qwen 2511 Turbo Mirror)...`);
-      return await callQwenTurboLightningHost(personInfo.blob, garmentBlobs, prompt, steps, 55000);
+      return await callQwenTurboLightningHost(
+        personInfo.blob,
+        garmentBlobs,
+        prompt,
+        steps,
+        55000,
+        { width: personInfo.width, height: personInfo.height },
+      );
     } catch (err) {
       lastError = err instanceof Error ? err : new Error(String(err));
     }
@@ -900,7 +916,14 @@ async function runQwenMirrors(
   } else {
     try {
       onProgress?.(`${stageLabel} (Qwen 2511 Turbo)...`);
-      return await callQwenTurboLightningHost(personInfo.blob, [], prompt, steps, 55000);
+      return await callQwenTurboLightningHost(
+        personInfo.blob,
+        [],
+        prompt,
+        steps,
+        55000,
+        { width: personInfo.width, height: personInfo.height },
+      );
     } catch (err) {
       lastError = err instanceof Error ? err : new Error(String(err));
     }
@@ -973,14 +996,14 @@ export async function renderHfGenerativeTryOn(
     const stagePrefix = bodyItems.length > 0 ? 'Tahap 2/2' : 'Tahap 1/1';
     const headwearPrompt = isHijab
       ? [
-          'Strictly preserve Image 1 face, expression, clothing, shoes, accessories, pose, and original background completely unchanged.',
-          `Wrap ONLY the hair, ears, and neck in the EXACT ${headwearItem.colorPalette}${hexTag} ${headwearItem.materialPattern} ${headwearItem.subCategory} shown in Image 2.`,
-          'Match Image 2 exact fabric color, motif/pattern, material finish, and natural wrap drape framing the face.',
+          'Keep the exact full-body head-to-toe camera distance, wide composition, zoom level, pose, face, expression, ALL worn tops, outerwear, pants/skirt, shoes, accessories, and original background from Image 1 completely unchanged — DO NOT zoom in or crop to a close-up portrait.',
+          `Modify ONLY the head hair/ears/neck area to drape the EXACT ${headwearItem.colorPalette}${hexTag} ${headwearItem.materialPattern} ${headwearItem.subCategory} shown in Image 2 neatly and naturally.`,
+          'Preserve the entire full-body outfit from shoulders down to feet identical to Image 1.',
         ].join(' ')
       : [
-          'Strictly preserve Image 1 face, hair below headwear, clothing, pose, and original background completely unchanged.',
-          `Wear ONLY the EXACT ${headwearItem.colorPalette}${hexTag} ${headwearItem.materialPattern} ${headwearItem.subCategory} shown in Image 2 naturally on the head.`,
-          'Match Image 2 exact color, logo/texture, and shape.',
+          'Keep the exact full-body head-to-toe camera distance, wide composition, zoom level, pose, face, ALL worn tops, outerwear, pants/skirt, shoes, and original background from Image 1 completely unchanged — DO NOT zoom in or crop to a close-up portrait.',
+          `Place ONLY the EXACT ${headwearItem.colorPalette}${hexTag} ${headwearItem.materialPattern} ${headwearItem.subCategory} shown in Image 2 naturally on top of the head.`,
+          'Preserve the entire full-body outfit from shoulders down to feet identical to Image 1.',
         ].join(' ');
 
     try {
