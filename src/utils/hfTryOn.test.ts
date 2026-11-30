@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildHfTryOnPlan, extractGradioSseOutputUrl } from './hfTryOn';
+import {
+  buildHfTryOnPlan,
+  extractGradioSseError,
+  extractGradioSseOutputUrl,
+  formatFriendlyHfError,
+} from './hfTryOn';
 import type { WardrobeItem } from '../types/wardrobe';
 
 const makeItem = (
@@ -58,8 +63,8 @@ test('buildHfTryOnPlan uses one-piece gamis as upperItem and skips separate bott
   );
 });
 
-test('extractGradioSseOutputUrl parses completed Gradio SSE event URL cleanly', () => {
-  const sse = [
+test('extractGradioSseOutputUrl parses Gradio 4 and Gradio 5 SSE output URLs cleanly', () => {
+  const gradio4 = [
     'event: heartbeat',
     'data: null',
     '',
@@ -67,9 +72,34 @@ test('extractGradioSseOutputUrl parses completed Gradio SSE event URL cleanly', 
     'data: [{"path": "/tmp/gradio/abc/image.png", "url": "https://yisol-idm-vton.hf.space/file=/tmp/gradio/abc/image.png"}]',
   ].join('\n');
 
+  const gradio5 = [
+    'event: complete',
+    'data: [[{"image": {"path": "/tmp/gradio/xyz/image.webp", "url": "https://levihsu-ootdiffusion.hf.space/gradio_api/file=/tmp/gradio/xyz/image.webp"}}]]',
+  ].join('\n');
+
   assert.equal(
-    extractGradioSseOutputUrl(sse),
+    extractGradioSseOutputUrl(gradio4),
     'https://yisol-idm-vton.hf.space/file=/tmp/gradio/abc/image.png',
+  );
+  assert.equal(
+    extractGradioSseOutputUrl(gradio5, 'https://levihsu-ootdiffusion.hf.space'),
+    'https://levihsu-ootdiffusion.hf.space/gradio_api/file=/tmp/gradio/xyz/image.webp',
   );
   assert.equal(extractGradioSseOutputUrl('event: error\ndata: null'), null);
 });
+
+test('extractGradioSseError unwraps JSON errors and formatFriendlyHfError produces clean Indonesian notice', () => {
+  const sseErr = [
+    'event: error',
+    'data: {"error": "You have exceeded your ZeroGPU quota (90s requested vs. 0s left)."}',
+  ].join('\n');
+
+  const extracted = extractGradioSseError(sseErr);
+  assert.equal(extracted, 'You have exceeded your ZeroGPU quota (90s requested vs. 0s left).');
+
+  const friendly = formatFriendlyHfError(extracted ?? '');
+  assert.equal(friendly.includes('{'), false);
+  assert.ok(friendly.includes('ZeroGPU'));
+  assert.ok(friendly.includes('Local Neural AI'));
+});
+

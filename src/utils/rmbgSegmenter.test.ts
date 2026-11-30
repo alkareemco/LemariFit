@@ -6,7 +6,7 @@ import {
   prepareRmbgInputTensor,
 } from './rmbgSegmenter';
 
-test('prepareRmbgInputTensor rescales RGBA 0..255 to -0.5..0.5 NCHW planes', () => {
+test('prepareRmbgInputTensor rescales RGBA 0..255 with ImageNet mean/std NCHW planes', () => {
   // 2x2 image: (0, 255, 128, 255) on all 4 pixels
   const rgba = new Uint8ClampedArray([
     0, 255, 128, 255,
@@ -16,12 +16,12 @@ test('prepareRmbgInputTensor rescales RGBA 0..255 to -0.5..0.5 NCHW planes', () 
   ]);
   const tensor = prepareRmbgInputTensor(rgba, 2);
   assert.equal(tensor.length, 12);
-  // Red channel = -0.5
-  assert.ok(Math.abs(tensor[0] - -0.5) < 1e-5);
-  // Green channel = +0.5
-  assert.ok(Math.abs(tensor[4] - 0.5) < 1e-5);
-  // Blue channel ~ 128/255 - 0.5
-  assert.ok(Math.abs(tensor[8] - (128 / 255 - 0.5)) < 1e-4);
+  // Red channel = (0 - 0.485) / 0.229
+  assert.ok(Math.abs(tensor[0] - -0.485 / 0.229) < 1e-4);
+  // Green channel = (1 - 0.456) / 0.224
+  assert.ok(Math.abs(tensor[4] - (1 - 0.456) / 0.224) < 1e-4);
+  // Blue channel = (128/255 - 0.406) / 0.225
+  assert.ok(Math.abs(tensor[8] - (128 / 255 - 0.406) / 0.225) < 1e-4);
 });
 
 test('normalizeRmbgAlpha stretches logits cleanly into 0..255 alpha bounds', () => {

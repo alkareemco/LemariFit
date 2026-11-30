@@ -315,6 +315,171 @@ async function startServer() {
     }
   });
 
+  app.post('/api/hf/tryon', async (req, res) => {
+    try {
+      const { personDataUrl, garmentDataUrl, category = 'Upper-body', garmentDesc = 'garment' } =
+        req.body as {
+          personDataUrl?: string;
+          garmentDataUrl?: string;
+          category?: 'Upper-body' | 'Lower-body' | 'Dress';
+          garmentDesc?: string;
+        };
+
+      const pParsed = parseDataUrl(personDataUrl);
+      const gParsed = parseDataUrl(garmentDataUrl);
+      if (!pParsed || !gParsed) {
+        res.status(400).json({ error: 'Missing personDataUrl or garmentDataUrl.' });
+        return;
+      }
+
+      const hfHeaders: Record<string, string> = process.env.HF_TOKEN?.trim()
+        ? { Authorization: `Bearer ${process.env.HF_TOKEN.trim()}` }
+        : {};
+
+      const uploadFile = async (
+        host: string,
+        upPath: string,
+        filePrefix: string,
+        parsedImg: { mimeType: string; data: string },
+        filename: string,
+      ) => {
+        const form = new FormData();
+        form.append(
+          'files',
+          new Blob([Buffer.from(parsedImg.data, 'base64')], { type: parsedImg.mimeType }),
+          filename,
+        );
+        const r = await fetch(`${host}${upPath}`, { method: 'POST', headers: hfHeaders, body: form });
+        if (!r.ok) throw new Error(`Upload failed (${r.status})`);
+        const arr = (await r.json()) as string[];
+        return {
+          path: arr[0],
+          url: `${host}${filePrefix}${arr[0]}`,
+          orig_name: filename,
+          meta: { _type: 'gradio.FileData' },
+        };
+      };
+
+      const fetchImgDataUrl = async (url: string) => {
+        const imgRes = await fetch(url, { headers: hfHeaders });
+        if (!imgRes.ok) throw new Error(`Image fetch failed (${imgRes.status})`);
+        const buf = Buffer.from(await imgRes.arrayBuffer());
+        const mime = imgRes.headers.get('content-type') || 'image/png';
+        return `data:${mime};base64,${buf.toString('base64')}`;
+      };
+
+      const extractUrlFromSse = (sseText: string): string | null => {
+        let currentEvent = '';
+        for (const line of sseText.split(/\r?\n/)) {
+          const t = line.trim();
+          if (t.startsWith('event:')) {
+            currentEvent = t.slice(6).trim().toLowerCase();
+          } else if (t.startsWith('data:') && currentEvent === 'complete') {
+            try {
+              const parsed = JSON.parse(t.slice(5).trim()) as unknown[];
+              const first = Array.isArray(parsed[0]) ? parsed[0][0] : parsed[0];
+              if (first && typeof first === 'object') {
+                const obj = first as { url?: string; image?: { url?: string } };
+                return obj.image?.url || obj.url || null;
+              }
+            } catch {
+              return null;
+            }
+          }
+        }
+        return null;
+      };
+
+      const extractErrorFromSse = (sseText: string): string | null => {
+        let currentEvent = '';
+        for (const line of sseText.split(/\r?\n/)) {
+          const t = line.trim();
+          if (t.startsWith('event:')) {
+            currentEvent = t.slice(6).trim().toLowerCase();
+          } else if (t.startsWith('data:') && currentEvent === 'error') {
+            const raw = t.slice(5).trim();
+            if (raw.startsWith('{') && raw.endsWith('}')) {
+              try {
+                const parsed = JSON.parse(raw) as { error?: string; message?: string };
+                return parsed.error || parsed.message || raw;
+              } catch {
+                return raw;
+              }
+            }
+            return raw && raw !== 'null' ? raw : 'ZeroGPU queue busy';
+          }
+        }
+        return null;
+      };
+
+      const runIdmMirror = async (host: string) => {
+        const [pf, gf] = await Promise.all([
+          uploadFile(host, '/upload', '/file=', pParsed, 'person.jpg'),
+          uploadFile(host, '/upload', '/file=', gParsed, 'garment.jpg'),
+        ]);
+        const callRes = await fetch(`${host}/call/tryon`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...hfHeaders },
+          body: JSON.stringify({
+            data: [{ background: pf, layers: [], composite: pf }, gf, garmentDesc, true, false, 18, 42],
+          }),
+        });
+        if (!callRes.ok) throw new Error(`IDM-VTON failed (${callRes.status})`);
+        const { event_id } = (await callRes.json()) as { event_id?: string };
+        if (!event_id) throw new Error('IDM-VTON missing event_id');
+        const sse = await fetch(`${host}/call/tryon/${event_id}`, { headers: hfHeaders }).then((r) =>
+          r.text(),
+        );
+        const outUrl = extractUrlFromSse(sse);
+        if (!outUrl) throw new Error(extractErrorFromSse(sse) || 'IDM-VTON returned no image');
+        return await fetchImgDataUrl(outUrl);
+      };
+
+      const candidates: Array<() => Promise<string>> = [
+        async () => {
+          const host = 'https://levihsu-ootdiffusion.hf.space';
+          const [pf, gf] = await Promise.all([
+            uploadFile(host, '/gradio_api/upload', '/gradio_api/file=', pParsed, 'person.jpg'),
+            uploadFile(host, '/gradio_api/upload', '/gradio_api/file=', gParsed, 'garment.jpg'),
+          ]);
+          const callRes = await fetch(`${host}/gradio_api/call/process_dc`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', ...hfHeaders },
+            body: JSON.stringify({ data: [pf, gf, category, 1, 20, 2, -1] }),
+          });
+          if (!callRes.ok) throw new Error(`OOTDiffusion failed (${callRes.status})`);
+          const { event_id } = (await callRes.json()) as { event_id?: string };
+          if (!event_id) throw new Error('OOTDiffusion missing event_id');
+          const sse = await fetch(`${host}/gradio_api/call/process_dc/${event_id}`, {
+            headers: hfHeaders,
+          }).then((r) => r.text());
+          const outUrl = extractUrlFromSse(sse);
+          if (!outUrl) throw new Error(extractErrorFromSse(sse) || 'OOTDiffusion returned no image');
+          return await fetchImgDataUrl(outUrl);
+        },
+        () => runIdmMirror('https://yisol-idm-vton.hf.space'),
+        () => runIdmMirror('https://nymbo-virtual-try-on.hf.space'),
+      ];
+
+      let lastErr: unknown;
+      for (const runCandidate of candidates) {
+        try {
+          const imageUrl = await runCandidate();
+          res.json({ imageUrl });
+          return;
+        } catch (err) {
+          lastErr = err;
+        }
+      }
+
+      res.status(503).json({
+        error: lastErr instanceof Error ? lastErr.message : 'HuggingFace relay unavailable.',
+      });
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'HF relay error.' });
+    }
+  });
+
   if (isProduction) {
     const distDir = path.join(__dirname, 'dist');
     app.use(express.static(distDir));

@@ -346,14 +346,12 @@ async function buildLocalVisualResult(
     }
   }
 
-  onProgress?.('Running Local Neural AI (RMBG-1.4 44MB + MediaPipe Pose)...');
+  onProgress?.('Running Local Neural AI (U2-Net 4.4MB + MediaPipe Pose)...');
   const poseResult = await renderLocalPoseTryOn(profile, items, { onProgress });
   if (poseResult.imageUrl && poseResult.poseDetected) {
     return {
       generatedImageUrl: poseResult.imageUrl,
-      tryOnImageError: hfFallbackReason
-        ? `HuggingFace ZeroGPU busy (${hfFallbackReason}) — rendered with Local Neural AI (RMBG-1.4 + Pose).`
-        : null,
+      tryOnImageError: hfFallbackReason || null,
       isCompositeFallback: false,
       visualSource: 'local-pose',
     };

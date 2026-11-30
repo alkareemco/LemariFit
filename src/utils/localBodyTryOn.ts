@@ -177,16 +177,16 @@ export function computeBodyAnchorLayout(
     },
     top: {
       cx: shoulderMid.x * 0.55 + hipMid.x * 0.45,
-      cy: shoulderMid.y + torsoHeight * 0.36,
-      width: shoulderSpan * 1.34,
-      height: torsoHeight * 1.34,
+      cy: shoulderMid.y + torsoHeight * 0.44,
+      width: shoulderSpan * 1.24,
+      height: torsoHeight * 1.22,
       angle: torsoAngle,
     },
     outerwear: {
       cx: shoulderMid.x * 0.55 + hipMid.x * 0.45,
-      cy: shoulderMid.y + torsoHeight * 0.36,
-      width: shoulderSpan * 1.48,
-      height: torsoHeight * 1.44,
+      cy: shoulderMid.y + torsoHeight * 0.43,
+      width: shoulderSpan * 1.32,
+      height: torsoHeight * 1.28,
       angle: torsoAngle,
     },
     onePiece: {
@@ -992,10 +992,10 @@ function drawTopWithPoseParts(
     ctx.restore();
   }
 
-  // 2. Smooth fitted arm-capsule sleeves (no protruding flat-lay corners)
+  // 2. Smooth fitted arm-capsule sleeves aligned at natural shoulder joints
   const isLongSleeve = options.isOuterwear || torsoH > w * 0.55;
-  const armReach = options.isOuterwear ? 0.94 : 0.46;
-  const sleeveRadius = layout.shoulderSpan * (options.isOuterwear ? 0.27 : 0.23);
+  const armReach = options.isOuterwear ? 0.94 : 0.44;
+  const sleeveRadius = layout.shoulderSpan * (options.isOuterwear ? 0.185 : 0.165);
   const sleeveH = Math.round(torsoH * (isLongSleeve ? 0.8 : 0.54));
 
   if (structure.torsoLeft > w * 0.08) {
@@ -1009,8 +1009,8 @@ function drawTopWithPoseParts(
       {
         ...layout.viewerRightArm,
         shoulder: {
-          x: layout.viewerRightArm.shoulder.x - layout.shoulderSpan * 0.05,
-          y: layout.viewerRightArm.shoulder.y - layout.torsoHeight * 0.14,
+          x: layout.viewerRightArm.shoulder.x - layout.shoulderSpan * 0.02,
+          y: layout.viewerRightArm.shoulder.y - layout.torsoHeight * 0.02,
         },
       },
       armReach,
@@ -1029,8 +1029,8 @@ function drawTopWithPoseParts(
       {
         ...layout.viewerLeftArm,
         shoulder: {
-          x: layout.viewerLeftArm.shoulder.x + layout.shoulderSpan * 0.05,
-          y: layout.viewerLeftArm.shoulder.y - layout.torsoHeight * 0.14,
+          x: layout.viewerLeftArm.shoulder.x + layout.shoulderSpan * 0.02,
+          y: layout.viewerLeftArm.shoulder.y - layout.torsoHeight * 0.02,
         },
       },
       armReach,
@@ -1389,7 +1389,7 @@ export async function renderLocalPoseTryOn(
 
     const withinBudget = Date.now() - neuralStart < neuralBudgetMs;
     if (withinBudget) {
-      options.onProgress?.(`Local Neural AI: Segmenting ${item.name} (RMBG-1.4)...`);
+      options.onProgress?.(`Local Neural AI: Segmenting ${item.name} (U2-Net)...`);
     }
     const res = await makeCutoutCanvasAsync(img, withinBudget);
     cutouts.push({ item, canvas: res.canvas, isPhotoCutout: res.isPhotoCutout });

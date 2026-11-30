@@ -93,7 +93,7 @@ export function TryOnStudioView({
   const [isGenerating, setIsGenerating] = useState(false);
   const [visualMode, setVisualMode] = useState<TryOnVisualMode>('hf-diffusion');
   const [stageMessage, setStageMessage] = useState<string>(
-    'Photorealistic HuggingFace AI Try-On with on-device RMBG-1.4 & Pose AI backup.',
+    'Photorealistic HuggingFace AI Try-On with fast on-device U2-Net & Pose backup.',
   );
   const [critique, setCritique] = useState<TryOnCritique | null>(null);
   const [generatedImageUrl, setGeneratedImageUrl] = useState<string | null>(null);
