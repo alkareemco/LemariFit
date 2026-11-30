@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Bookmark, Check, Sparkles, User } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Bookmark, Check, Clock, Sparkles, User } from 'lucide-react';
 import type {
   BodyProfile,
   LookbookEntry,
@@ -7,7 +7,7 @@ import type {
   TryOnSelection,
   WardrobeItem,
 } from '../types/wardrobe';
-import { resolveTryOnItems } from '../utils/wardrobeRules';
+import { buildTryOnLoadingPlan, resolveTryOnItems } from '../utils/wardrobeRules';
 import { requestVirtualTryOn, type TryOnVisualMode } from '../utils/apiClient';
 import { GarmentVisual } from './GarmentVisual';
 
@@ -91,15 +91,27 @@ export function TryOnStudioView({
   onOpenProfiles,
 }: TryOnStudioViewProps) {
   const [isGenerating, setIsGenerating] = useState(false);
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [visualMode, setVisualMode] = useState<TryOnVisualMode>('hf-diffusion');
   const [stageMessage, setStageMessage] = useState<string>(
-    'Qwen-Image-Edit-2511 & HF AI full-outfit blending with fast on-device U2-Net + Pose backup.',
+    'Siap memadukan foto model dengan item pilihanmu secara otomatis.',
   );
   const [critique, setCritique] = useState<TryOnCritique | null>(null);
   const [generatedImageUrl, setGeneratedImageUrl] = useState<string | null>(null);
   const [tryOnImageNotice, setTryOnImageNotice] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [savedConfirmed, setSavedConfirmed] = useState(false);
+
+  useEffect(() => {
+    if (!isGenerating) {
+      setElapsedSeconds(0);
+      return;
+    }
+    const timer = window.setInterval(() => {
+      setElapsedSeconds((prev) => prev + 1);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [isGenerating]);
 
   const topOptions = items.filter(
     (i) => i.locker === 'tops' || (i.locker === 'modest' && i.isOnePiece),
@@ -137,8 +149,10 @@ export function TryOnStudioView({
       return;
     }
 
+    const itemNames = resolved.selectedItems.map((i) => i.name).slice(0, 3).join(', ');
     setIsGenerating(true);
-    setStageMessage('Evaluating undertone harmony, silhouette layering, and fit balance.');
+    setElapsedSeconds(0);
+    setStageMessage(`Menganalisis warna kulit & ${itemNames}...`);
     setErrorMsg(null);
     setTryOnImageNotice(null);
     setSavedConfirmed(false);
@@ -366,17 +380,100 @@ export function TryOnStudioView({
 
           {/* Visual Stage */}
           <div className="mt-4 overflow-hidden rounded-2xl bg-[#F6F6F7]">
-            {isGenerating ? (
-              <div className="flex aspect-[3/4] flex-col items-center justify-center p-6 text-center">
-                <div className="h-10 w-10 animate-spin rounded-full border-4 border-gray-200 border-t-[#7C3AED]" />
-                <p className="mt-4 text-sm font-semibold text-gray-900">
-                  Dressing {resolved.profile?.name ?? 'Model'}...
-                </p>
-                <p className="mt-1 text-xs text-gray-500">
-                  {stageMessage}
-                </p>
-              </div>
-            ) : generatedImageUrl ? (
+            {isGenerating ? (() => {
+              const loadingPlan = buildTryOnLoadingPlan(resolved.selectedItems, visualMode);
+              const lowerMsg = stageMessage.toLowerCase();
+              let activeStepIdx = 0;
+              if (
+                loadingPlan.steps.length >= 3 &&
+                (lowerMsg.includes('tahap 2/2') ||
+                  lowerMsg.includes('mengunci') ||
+                  lowerMsg.includes('lapisan'))
+              ) {
+                activeStepIdx = loadingPlan.steps.length - 1;
+              } else if (
+                loadingPlan.steps.length >= 2 &&
+                (lowerMsg.includes('tahap 1/') ||
+                  lowerMsg.includes('memadukan') ||
+                  lowerMsg.includes('segmentasi') ||
+                  lowerMsg.includes('u2-net') ||
+                  lowerMsg.includes('studio fit board') ||
+                  lowerMsg.includes('qwen') ||
+                  elapsedSeconds >= 2)
+              ) {
+                activeStepIdx = 1;
+              }
+              const stepRatio = (activeStepIdx + 0.45) / Math.max(1, loadingPlan.steps.length);
+              const timeRatio = Math.min(0.92, elapsedSeconds / Math.max(2, loadingPlan.maxSeconds));
+              const progressPercent = Math.min(
+                94,
+                Math.max(12, Math.round(Math.max(stepRatio * 75, timeRatio * 92))),
+              );
+
+              return (
+                <div className="flex aspect-[3/4] flex-col items-center justify-center p-5 text-center sm:p-6">
+                  <div className="h-10 w-10 animate-spin rounded-full border-4 border-gray-200 border-t-[#7C3AED]" />
+                  <p className="mt-4 text-sm font-semibold text-gray-900">
+                    Memakaikan outfit ke {resolved.profile?.name ?? 'Model'}...
+                  </p>
+
+                  <div className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-2.5 py-1 text-[11px] font-medium text-gray-700 tabular-nums">
+                    <Clock className="h-3.5 w-3.5 text-[#7C3AED]" />
+                    <span>{loadingPlan.etaLabel}</span>
+                    <span aria-hidden="true" className="text-gray-300">·</span>
+                    <span className="font-mono font-semibold text-gray-900">{elapsedSeconds}d</span>
+                  </div>
+
+                  <div className="mt-4 w-full max-w-xs space-y-2 text-left">
+                    <div className="flex items-center justify-between text-[11px] font-semibold text-gray-600 tabular-nums">
+                      <span>Progres</span>
+                      <span>{progressPercent}%</span>
+                    </div>
+                    <div className="h-2 w-full overflow-hidden rounded-full bg-gray-200">
+                      <div
+                        className="h-full rounded-full bg-[#7C3AED] transition-all duration-500"
+                        style={{ width: `${progressPercent}%` }}
+                      />
+                    </div>
+                    <p className="text-center text-[11px] leading-snug text-gray-600">
+                      {stageMessage}
+                    </p>
+                  </div>
+
+                  <ul className="mt-4 w-full max-w-xs space-y-1.5 rounded-2xl border border-gray-200 bg-white p-3 text-left">
+                    {loadingPlan.steps.map((stepText, idx) => {
+                      const done = idx < activeStepIdx;
+                      const current = idx === activeStepIdx;
+                      return (
+                        <li
+                          key={stepText}
+                          className={`flex items-start gap-2 text-[11px] leading-snug ${
+                            done
+                              ? 'text-gray-400 line-through'
+                              : current
+                                ? 'font-semibold text-gray-900'
+                                : 'text-gray-500'
+                          }`}
+                        >
+                          <span
+                            className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[9px] font-bold ${
+                              done
+                                ? 'bg-[#BEF264] text-gray-900'
+                                : current
+                                  ? 'bg-[#7C3AED] text-white'
+                                  : 'bg-gray-100 text-gray-400'
+                            }`}
+                          >
+                            {done ? <Check className="h-2.5 w-2.5" /> : idx + 1}
+                          </span>
+                          <span className="min-w-0 flex-1 break-words">{stepText}</span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              );
+            })() : generatedImageUrl ? (
               <img
                 src={generatedImageUrl}
                 alt={`Virtual Try-On result for ${resolved.profile?.name ?? 'model'}`}

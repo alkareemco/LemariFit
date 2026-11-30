@@ -3,8 +3,10 @@ import assert from 'node:assert/strict';
 import { LOCKERS, searchTaxonomy, AESTHETIC_TAGS } from '../data/taxonomy';
 import { generateDailyOotd } from './ootdEngine';
 import {
+  buildTryOnLoadingPlan,
   createValidatedWardrobeItem,
   filterWardrobeItems,
+  inferItemFlags,
   normalizeLockerCategory,
   resolveTryOnItems,
   validateBodyProfileInput,
@@ -198,4 +200,37 @@ test('wardrobe filter matches locker, aesthetic tag, and search query', () => {
   const filtered = filterWardrobeItems(sampleItems, 'outerwear', 'Gorpcore', 'shell');
   assert.equal(filtered.length, 1);
   assert.equal(filtered[0].id, 'w2');
+});
+
+test('inferItemFlags detects custom scanned Indonesian and English headwear and one-piece terms', () => {
+  assert.deepEqual(inferItemFlags('modest', 'Kerudung Segi Empat Silk'), {
+    isOnePiece: false,
+    isHijabOrHeadwear: true,
+  });
+  assert.deepEqual(inferItemFlags('modest', 'Abaya Dubai Satin'), {
+    isOnePiece: true,
+    isHijabOrHeadwear: false,
+  });
+  assert.deepEqual(inferItemFlags('accessories', 'Topi Baseball'), {
+    isOnePiece: false,
+    isHijabOrHeadwear: true,
+  });
+});
+
+test('buildTryOnLoadingPlan omits hijab steps unless user actually selected headwear/hijab', () => {
+  const bodyOnlyPlan = buildTryOnLoadingPlan([sampleItems[0], sampleItems[2]], 'hf-diffusion');
+  assert.equal(bodyOnlyPlan.hasHeadwearStep, false);
+  assert.equal(
+    bodyOnlyPlan.steps.some((s) => s.toLowerCase().includes('hijab') || s.toLowerCase().includes('tahap 2/2')),
+    false,
+  );
+  assert.ok(bodyOnlyPlan.etaLabel.includes('15–35'));
+
+  const withHijabPlan = buildTryOnLoadingPlan([sampleItems[0], sampleItems[3]], 'hf-diffusion');
+  assert.equal(withHijabPlan.hasHeadwearStep, true);
+  assert.ok(withHijabPlan.steps.some((s) => s.includes('Oat Crinkle Pashmina')));
+  assert.ok(withHijabPlan.etaLabel.includes('25–50'));
+
+  const localPlan = buildTryOnLoadingPlan([sampleItems[0], sampleItems[1]], 'local-pose');
+  assert.ok(localPlan.etaLabel.includes('3–8'));
 });

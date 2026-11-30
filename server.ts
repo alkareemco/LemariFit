@@ -167,10 +167,11 @@ async function startServer() {
             },
             {
               text: [
-                'Analyze this single fashion item or accessory for a Gen Z / Gen Alpha virtual wardrobe app.',
+                'Analyze this single fashion item or accessory photographed by the user for a virtual wardrobe app.',
+                'Focus ONLY on the garment/item itself and ignore any bedsheet, floor, hanger, wall, or room background.',
                 'Classify it into one main_category: "tops", "outerwear", "bottoms", "modest", "footwear", or "accessories".',
-                'Pick the closest sub_category from modern fashion lexicon (e.g., Oversized Boxy Tee, Baby Tee, Gorpcore Outdoor Shell, Zip-Up Hoodie, Baggy Cargo Pants, Wide-Leg Denim, Pashmina Hijab, Gamis / Abaya, Retro Runners, Y2K / Bayonetta Sunglasses, Crossbody / Sling Bag).',
-                'Also return a concise item_name, color_palette, a matching CSS hex color_hex, pattern_material, 2-3 aesthetic_vibe tags (from Y2K, Gorpcore, Coquette, Blokecore, Clean Girl, Streetwear, Old Money, Skena, Acubi, Dark Academia), and warmth_level ("light", "medium", or "warm").',
+                'Pick the closest sub_category (e.g., Oversized Boxy Tee, Baby Tee, Gorpcore Outdoor Shell, Zip-Up Hoodie, Baggy Cargo Pants, Wide-Leg Denim, Pashmina Hijab, Square / Segi Empat Hijab, Bergo / Instant Hijab, Gamis / Abaya, Baseball Cap / Beanie, Retro Runners, Y2K / Bayonetta Sunglasses, Crossbody / Sling Bag).',
+                'Also return a concise item_name, accurate color_palette, exact dominant garment CSS color_hex (ignoring background), exact visible pattern_material, 2-3 aesthetic_vibe tags (from Y2K, Gorpcore, Coquette, Blokecore, Clean Girl, Streetwear, Old Money, Skena, Acubi, Dark Academia), and warmth_level ("light", "medium", or "warm").',
               ].join(' '),
             },
           ],
@@ -437,6 +438,32 @@ async function startServer() {
 
         const qwenCandidates: Array<() => Promise<string>> = [
           async () => {
+            const host = 'https://aet256-qwen-image-edit-rapid-aio-loras-experimental.hf.space';
+            const files = await Promise.all([
+              uploadFile(host, '/gradio_api/upload', '/gradio_api/file=', pParsed, 'person.jpg'),
+              ...garmentParsedList.map((g, i) =>
+                uploadFile(host, '/gradio_api/upload', '/gradio_api/file=', g, `g_${i + 1}.jpg`),
+              ),
+            ]);
+            const extras = files.slice(2).map((f) => ({ image: f, caption: null }));
+            const callRes = await fetch(`${host}/gradio_api/call/infer`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', ...hfHeaders },
+              body: JSON.stringify({
+                data: [files[0], files[1], extras, prompt, 'Consistance', 0, true, 1, 6, 1, true, true, false, 32, 0, 'qwen', false, true, 0.35],
+              }),
+            });
+            if (!callRes.ok) throw new Error(`Qwen Rapid AIO failed (${callRes.status})`);
+            const { event_id } = (await callRes.json()) as { event_id?: string };
+            if (!event_id) throw new Error('Qwen Rapid AIO missing event_id');
+            const sse = await fetch(`${host}/gradio_api/call/infer/${event_id}`, {
+              headers: hfHeaders,
+            }).then((r) => r.text());
+            const outUrl = extractUrlFromSse(sse);
+            if (!outUrl) throw new Error(extractErrorFromSse(sse) || 'Qwen Rapid AIO returned no image');
+            return await fetchImgDataUrl(outUrl);
+          },
+          async () => {
             const host = 'https://lpx55-qwen-image-edit-2511-turbo-lightning.hf.space';
             const files = await Promise.all([
               uploadFile(host, '/gradio_api/upload', '/gradio_api/file=', pParsed, 'person.jpg'),
@@ -448,7 +475,7 @@ async function startServer() {
             const callRes = await fetch(`${host}/gradio_api/call/infer`, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json', ...hfHeaders },
-              body: JSON.stringify({ data: [gallery, prompt, 0, true, 1, 4, 256, 256, false, 1] }),
+              body: JSON.stringify({ data: [gallery, prompt, 0, true, 1, 6, 256, 256, false, 1] }),
             });
             if (!callRes.ok) throw new Error(`Qwen Turbo failed (${callRes.status})`);
             const { event_id } = (await callRes.json()) as { event_id?: string };
@@ -462,12 +489,12 @@ async function startServer() {
           },
           async () => {
             const host = 'https://prithivmlmods-qwen-image-edit-2511-loras-fast.hf.space';
-            const allB64 = [personDataUrl!, ...garmentDataUrls].slice(0, 6);
+            const allB64 = [personDataUrl!, ...garmentDataUrls].slice(0, 7);
             const callRes = await fetch(`${host}/gradio_api/call/edit_image`, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json', ...hfHeaders },
               body: JSON.stringify({
-                data: [JSON.stringify(allB64), prompt, 'Hyper-Realistic-Portrait', 0, true, 1, 4],
+                data: [JSON.stringify(allB64), prompt, 'Studio-DeLight', 0, true, 1, 6],
               }),
             });
             if (!callRes.ok) throw new Error(`Qwen LoRAs Fast failed (${callRes.status})`);

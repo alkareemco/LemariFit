@@ -1,4 +1,5 @@
 import type { BodyProfile, WardrobeItem } from '../types/wardrobe';
+import { isHijabSubCategoryOrLabel } from './wardrobeRules';
 
 export interface PoseLandmark {
   x: number;
@@ -1248,13 +1249,7 @@ export async function detectPoseLayoutFromDataUrl(
 function isDrapedHijabItem(item: WardrobeItem): boolean {
   const isHeadwear = item.isHijabOrHeadwear || (item.locker === 'modest' && !item.isOnePiece);
   if (!isHeadwear) return false;
-  const label = `${item.name} ${item.subCategory}`.toLowerCase();
-  return (
-    label.includes('hijab') ||
-    label.includes('pashmina') ||
-    label.includes('khimar') ||
-    label.includes('bergo')
-  );
+  return isHijabSubCategoryOrLabel(`${item.name} ${item.subCategory}`);
 }
 
 export interface LocalTryOnOptions {
@@ -1337,10 +1332,8 @@ export async function renderLocalPoseTryOn(
     return { imageUrl: null, poseDetected: false };
   }
 
-  const hasUpperCover = items.some(
-    (item) => item.locker === 'outerwear' || (item.locker === 'modest' && item.isOnePiece),
-  );
-  const visibleItems = items.filter((item) => !(hasUpperCover && item.locker === 'tops'));
+  const hasOnePiece = items.some((item) => item.locker === 'modest' && item.isOnePiece);
+  const visibleItems = items.filter((item) => !(hasOnePiece && item.locker === 'tops'));
 
   const neuralStart = Date.now();
   const neuralBudgetMs = options.neuralBudgetMs ?? 25000;
@@ -1429,12 +1422,7 @@ export async function renderLocalPoseTryOn(
   }
 
   for (const entry of headwearList) {
-    const label = `${entry.item.name} ${entry.item.subCategory}`.toLowerCase();
-    const isHijab =
-      label.includes('hijab') ||
-      label.includes('pashmina') ||
-      label.includes('khimar') ||
-      label.includes('bergo');
+    const isHijab = isHijabSubCategoryOrLabel(`${entry.item.name} ${entry.item.subCategory}`);
 
     if (isHijab) {
       drawTailoredHijabDrape(baseCtx, entry.item, layout.hijab, layout.faceOval, entry.canvas);

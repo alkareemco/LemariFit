@@ -31,6 +31,7 @@ const SCAN_STATUS_MESSAGES = [
 export function ScanItemModal({ isOpen, onClose, onSaveItem }: ScanItemModalProps) {
   const [previewUrl, setPreviewUrl] = useState<string>('');
   const [isScanning, setIsScanning] = useState(false);
+  const [scanElapsed, setScanElapsed] = useState(0);
   const [statusIndex, setStatusIndex] = useState(0);
   const [scanError, setScanError] = useState<string | null>(null);
   const [scanSuccess, setScanSuccess] = useState(false);
@@ -49,11 +50,20 @@ export function ScanItemModal({ isOpen, onClose, onSaveItem }: ScanItemModalProp
   const [isSaving, setIsSaving] = useState(false);
 
   useEffect(() => {
-    if (!isScanning) return;
-    const timer = window.setInterval(() => {
+    if (!isScanning) {
+      setScanElapsed(0);
+      return;
+    }
+    const statusTimer = window.setInterval(() => {
       setStatusIndex((prev) => (prev + 1) % SCAN_STATUS_MESSAGES.length);
     }, 900);
-    return () => window.clearInterval(timer);
+    const elapsedTimer = window.setInterval(() => {
+      setScanElapsed((prev) => prev + 1);
+    }, 1000);
+    return () => {
+      window.clearInterval(statusTimer);
+      window.clearInterval(elapsedTimer);
+    };
   }, [isScanning]);
 
   if (!isOpen) return null;
@@ -226,9 +236,12 @@ export function ScanItemModal({ isOpen, onClose, onSaveItem }: ScanItemModalProp
                   <div className="absolute inset-0 bg-gray-950/45 backdrop-blur-[1px]">
                     <div className="scan-beam absolute inset-x-4 h-1 rounded-full bg-[#BEF264] shadow-[0_0_16px_#BEF264]" />
                     <div className="absolute inset-4 rounded-xl border-2 border-[#BEF264]/70" />
-                    <div className="absolute inset-x-0 bottom-4 flex justify-center px-4">
+                    <div className="absolute inset-x-0 bottom-4 flex flex-col items-center gap-1.5 px-4">
                       <span className="rounded-lg bg-gray-950/90 px-3.5 py-2 text-xs font-semibold text-[#BEF264]">
                         {SCAN_STATUS_MESSAGES[statusIndex]}
+                      </span>
+                      <span className="rounded-md bg-gray-950/80 px-2.5 py-0.5 font-mono text-[10px] text-white/90 tabular-nums">
+                        Estimasi ±2–5 dtk · {scanElapsed}d
                       </span>
                     </div>
                   </div>

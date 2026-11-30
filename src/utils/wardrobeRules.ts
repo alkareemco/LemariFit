@@ -102,15 +102,146 @@ export function normalizeWarmthLevel(raw: string): WarmthLevel {
   return 'medium';
 }
 
+export function isHijabSubCategoryOrLabel(text: string): boolean {
+  const val = text.trim().toLowerCase();
+  return (
+    val.includes('hijab') ||
+    val.includes('pashmina') ||
+    val.includes('kerudung') ||
+    val.includes('khimar') ||
+    val.includes('bergo') ||
+    val.includes('ciput') ||
+    val.includes('segi empat') ||
+    val.includes('turban') ||
+    val.includes('scarf') ||
+    val.includes('shawl') ||
+    val.includes('voal')
+  );
+}
+
 export function inferItemFlags(locker: LockerCategory, subCategory: string): {
   isOnePiece: boolean;
   isHijabOrHeadwear: boolean;
 } {
-  const isOnePiece = locker === 'modest' && ONE_PIECE_SUBCATEGORIES.has(subCategory);
+  const val = subCategory.trim().toLowerCase();
+  const matchesOnePieceKeyword =
+    val.includes('gamis') ||
+    val.includes('abaya') ||
+    val.includes('kaftan') ||
+    val.includes('jubah') ||
+    val.includes('dress') ||
+    val.includes('jumpsuit') ||
+    val.includes('overall') ||
+    val.includes('one-piece') ||
+    val.includes('one piece');
+
+  const matchesHeadwearKeyword =
+    isHijabSubCategoryOrLabel(val) ||
+    val.includes('cap') ||
+    val.includes('hat') ||
+    val.includes('beanie') ||
+    val.includes('beret') ||
+    val.includes('baret') ||
+    val.includes('topi') ||
+    val.includes('balaclava') ||
+    val.includes('headband') ||
+    val.includes('bando');
+
+  const isOnePiece =
+    locker === 'modest' && (ONE_PIECE_SUBCATEGORIES.has(subCategory) || matchesOnePieceKeyword);
   const isHijabOrHeadwear =
-    (locker === 'modest' && HIJAB_SUBCATEGORIES.has(subCategory)) ||
-    (locker === 'accessories' && HEADWEAR_ACCESSORY_SUBCATEGORIES.has(subCategory));
+    (locker === 'modest' && (HIJAB_SUBCATEGORIES.has(subCategory) || (matchesHeadwearKeyword && !isOnePiece))) ||
+    (locker === 'accessories' && (HEADWEAR_ACCESSORY_SUBCATEGORIES.has(subCategory) || matchesHeadwearKeyword));
   return { isOnePiece, isHijabOrHeadwear };
+}
+
+export interface TryOnLoadingPlan {
+  minSeconds: number;
+  maxSeconds: number;
+  etaLabel: string;
+  steps: string[];
+  hasHeadwearStep: boolean;
+}
+
+export function buildTryOnLoadingPlan(
+  items: WardrobeItem[],
+  visualMode: 'hf-diffusion' | 'local-pose' | 'studio-board',
+): TryOnLoadingPlan {
+  const headwearItem =
+    items.find((i) => i.isHijabOrHeadwear || (i.locker === 'modest' && !i.isOnePiece)) ?? null;
+  const bodyItems = items.filter((i) => i.id !== headwearItem?.id);
+
+  if (visualMode === 'studio-board') {
+    return {
+      minSeconds: 1,
+      maxSeconds: 3,
+      etaLabel: 'Estimasi ±1–3 dtk',
+      steps: [
+        'Analisis warna kulit & proporsi outfit',
+        `Menyusun Studio Fit Board (${items.length} item)`,
+      ],
+      hasHeadwearStep: Boolean(headwearItem),
+    };
+  }
+
+  if (visualMode === 'local-pose') {
+    return {
+      minSeconds: 3,
+      maxSeconds: 8,
+      etaLabel: 'Estimasi ±3–8 dtk (proses lokal)',
+      steps: [
+        'Analisis kecocokan warna & pose tubuh (MediaPipe)',
+        `Segmentasi U2-Net pada ${items.length} foto item`,
+        `Menyusun lapisan outfit ke foto model`,
+      ],
+      hasHeadwearStep: Boolean(headwearItem),
+    };
+  }
+
+  const steps: string[] = ['Analisis warna kulit & harmoni gaya'];
+  const bodySummary = bodyItems.map((i) => i.name).slice(0, 3).join(', ');
+
+  if (bodyItems.length > 0 && headwearItem) {
+    steps.push(`Tahap 1/2: Memadukan ${bodySummary}`);
+    steps.push(`Tahap 2/2: Mengunci ${headwearItem.name} sesuai referensi`);
+    return {
+      minSeconds: 25,
+      maxSeconds: 50,
+      etaLabel: 'Estimasi ±25–50 dtk (2 tahap Qwen AI)',
+      steps,
+      hasHeadwearStep: true,
+    };
+  }
+
+  if (bodyItems.length > 0) {
+    steps.push(`Memadukan ${bodySummary} sesuai foto referensi`);
+    return {
+      minSeconds: 15,
+      maxSeconds: 35,
+      etaLabel: 'Estimasi ±15–35 dtk (Qwen & HF AI)',
+      steps,
+      hasHeadwearStep: false,
+    };
+  }
+
+  if (headwearItem) {
+    steps.push(`Mengunci ${headwearItem.name} sesuai foto referensi`);
+    return {
+      minSeconds: 12,
+      maxSeconds: 28,
+      etaLabel: 'Estimasi ±12–28 dtk (Qwen & HF AI)',
+      steps,
+      hasHeadwearStep: true,
+    };
+  }
+
+  return {
+    minSeconds: 15,
+    maxSeconds: 35,
+    etaLabel: 'Estimasi ±15–35 dtk',
+    steps,
+    hasHeadwearStep: false,
+  };
 }
 
 export function createValidatedWardrobeItem(input: {

@@ -64,27 +64,32 @@ test('buildHfTryOnPlan uses one-piece gamis as upperItem and skips separate bott
   );
 });
 
-test('buildQwenOutfitPrompt includes hijab, jacket, cargos, sneakers and describes icon-only accessories cleanly', () => {
+test('buildQwenOutfitPrompt preserves inner tee alongside open outerwear and includes exact color hex cues', () => {
   const items: WardrobeItem[] = [
-    makeItem('tee', 'tops', { imageUrl: '/tee.jpg' }),
-    makeItem('jacket', 'outerwear', { imageUrl: '/jacket.jpg' }),
-    makeItem('cargos', 'bottoms', { imageUrl: '/cargos.jpg' }),
-    makeItem('hijab', 'modest', { isHijabOrHeadwear: true, imageUrl: '/hijab.jpg' }),
+    makeItem('tee', 'tops', { imageUrl: '/tee.jpg', colorHex: '#1E293B', colorPalette: 'Washed Charcoal' }),
+    makeItem('jacket', 'outerwear', { imageUrl: '/jacket.jpg', colorHex: '#6B7B6E', colorPalette: 'Sage Olive' }),
+    makeItem('cargos', 'bottoms', { imageUrl: '/cargos.jpg', colorHex: '#E5DFD3' }),
     makeItem('sneakers', 'footwear', { imageUrl: '/shoes.jpg' }),
     makeItem('bag', 'accessories'),
   ];
 
   const { photoItems, prompt } = buildQwenOutfitPrompt(items);
-  // Tee is omitted when outerwear covers it; hijab/jacket/cargos/sneakers all sent to Qwen
   assert.deepEqual(
     photoItems.map((i) => i.id),
-    ['hijab', 'jacket', 'cargos', 'sneakers'],
+    ['tee', 'jacket', 'cargos', 'sneakers'],
   );
-  assert.ok(prompt.includes('Image 1'));
-  assert.ok(prompt.includes('Image 2'));
-  assert.ok(prompt.includes('Image 5'));
+  assert.ok(prompt.includes('#1E293B'));
+  assert.ok(prompt.includes('OPEN/UNZIPPED'));
   assert.ok(prompt.includes('bag'));
-  assert.ok(prompt.includes('no pasted stickers'));
+  assert.ok(prompt.includes('original background'));
+  assert.equal(prompt.includes('studio background'), false);
+  assert.ok(prompt.includes('without hallucinating white shirts'));
+
+  const withCap = buildQwenOutfitPrompt([
+    makeItem('cap', 'accessories', { subCategory: 'Baseball Cap', isHijabOrHeadwear: true, imageUrl: '/cap.jpg' }),
+  ]);
+  assert.ok(withCap.prompt.includes('headwear:'));
+  assert.equal(withCap.prompt.includes('hijab/scarf:'), false);
 });
 
 test('extractGradioSseOutputUrl parses Gradio 4, Gradio 5 Gallery, and Qwen data:image SSE outputs cleanly', () => {

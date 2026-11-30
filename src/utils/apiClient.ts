@@ -270,10 +270,11 @@ async function scanViaDirectGeminiRest(
   const shrunkParsed = splitDataUrl(shrunk);
 
   const promptText = [
-    'Analyze this single fashion item or accessory for a Gen Z / Gen Alpha virtual wardrobe app.',
+    'Analyze this single fashion item or accessory photographed by the user for a virtual wardrobe app.',
+    'Focus ONLY on the garment/item itself and ignore any bedsheet, floor, hanger, wall, or room background.',
     'Classify it into one main_category: "tops", "outerwear", "bottoms", "modest", "footwear", or "accessories".',
-    'Pick the closest sub_category from modern fashion lexicon (e.g., Oversized Boxy Tee, Baby Tee, Gorpcore Outdoor Shell, Zip-Up Hoodie, Baggy Cargo Pants, Wide-Leg Denim, Pashmina Hijab, Gamis / Abaya, Retro Runners, Y2K / Bayonetta Sunglasses, Crossbody / Sling Bag).',
-    'Return JSON with: item_name, main_category, sub_category, color_palette, color_hex (CSS hex), pattern_material, aesthetic_vibe (array of 2-3 tags), and warmth_level ("light", "medium", or "warm").',
+    'Pick the closest sub_category (e.g., Oversized Boxy Tee, Baby Tee, Gorpcore Outdoor Shell, Zip-Up Hoodie, Baggy Cargo Pants, Wide-Leg Denim, Pashmina Hijab, Square / Segi Empat Hijab, Bergo / Instant Hijab, Gamis / Abaya, Baseball Cap / Beanie, Retro Runners, Y2K / Bayonetta Sunglasses, Crossbody / Sling Bag).',
+    'Return JSON with: item_name (descriptive short name), main_category, sub_category, color_palette (accurate shade name), color_hex (exact dominant CSS hex color of the garment only), pattern_material (exact visible fabric or motif), aesthetic_vibe (array of 2-3 tags), and warmth_level ("light", "medium", or "warm").',
   ].join(' ');
 
   const payload = await postGeminiWithModelFallback(
@@ -332,7 +333,8 @@ async function buildLocalVisualResult(
   let hfFallbackReason: string | null = null;
   if (visualMode === 'hf-diffusion') {
     try {
-      onProgress?.('Step 2/2: Generating outfit seamlessly via Qwen & HuggingFace AI...');
+      const itemSummary = items.map((i) => i.name).slice(0, 3).join(', ');
+      onProgress?.(`Menghubungkan Qwen & HF AI untuk ${itemSummary}...`);
       const hfResult = await renderHfGenerativeTryOn(profile, items, onProgress);
       return {
         generatedImageUrl: hfResult.imageUrl,
@@ -523,7 +525,8 @@ export async function requestVirtualTryOn(
   options: TryOnRequestOptions = {},
 ): Promise<TryOnApiResult> {
   const { onProgress, onCritiqueReady, visualMode = 'hf-diffusion' } = options;
-  onProgress?.('Starting AI Stylist & Virtual Try-On...');
+  const itemSummary = items.map((i) => i.name).slice(0, 3).join(', ');
+  onProgress?.(`Menganalisis harmoni warna & memadukan ${itemSummary}...`);
   const baseUrl = getApiBaseUrl();
 
   const critiquePromise = (async (): Promise<{
