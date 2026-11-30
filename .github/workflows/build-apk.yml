@@ -1,4 +1,4 @@
-name: Build Android APK
+name: Build LemariFit Android APK
 
 on:
   push:
@@ -7,7 +7,7 @@ on:
 
 jobs:
   build-apk:
-    name: Build OotdAI Android APK (DEBUG)
+    name: Build LemariFit Android APK (DEBUG)
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -58,7 +58,7 @@ jobs:
 
       - name: Build web app
         run: |
-          echo "Starting OotdAI web build..."
+          echo "Starting LemariFit web build..."
           npx vite build --base=./
           if [ ! -f "dist/index.html" ]; then
             echo "ERROR: dist/index.html was not generated!"
@@ -72,8 +72,8 @@ jobs:
           node -e '
             const fs = require("fs");
             const capCfg = {
-              appId: "com.alkareemco.otd",
-              appName: "OotdAI",
+              appId: "com.alkareemco.lemarifit",
+              appName: "LemariFit",
               webDir: "dist",
               server: { androidScheme: "https", cleartext: true }
             };
@@ -126,12 +126,13 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon
+          cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/lemarifit-debug.apk
 
       - name: Upload APK as GitHub Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ootd-ai-debug-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          name: lemarifit-debug-apk
+          path: android/app/build/outputs/apk/debug/lemarifit-debug.apk
           retention-days: 90
 
       - name: Create GitHub Release
@@ -139,11 +140,11 @@ jobs:
         if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
         with:
           tag_name: v${{ github.run_number }}
-          name: OotdAI APK v${{ github.run_number }}
+          name: LemariFit APK v${{ github.run_number }}
           body: |
-            ## OotdAI v${{ github.run_number }}
-            - App ID: `com.alkareemco.otd`
+            ## LemariFit v${{ github.run_number }}
+            - App ID: `com.alkareemco.lemarifit`
             - Automated Android Debug APK build from commit `${{ github.sha }}`
-          files: android/app/build/outputs/apk/debug/app-debug.apk
+          files: android/app/build/outputs/apk/debug/lemarifit-debug.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

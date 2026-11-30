@@ -1,6 +1,6 @@
 {
-  "appId": "com.alkareemco.otd",
-  "appName": "OotdAI",
+  "appId": "com.alkareemco.lemarifit",
+  "appName": "LemariFit",
   "webDir": "dist",
   "server": {
     "androidScheme": "https",
