@@ -7,6 +7,9 @@ const IDM_VTON_HOSTS = [
 ] as const;
 
 const OOT_DIFFUSION_HOST = 'https://levihsu-ootdiffusion.hf.space';
+const QWEN_TURBO_HOST = 'https://lpx55-qwen-image-edit-2511-turbo-lightning.hf.space';
+const QWEN_LORAS_FAST_HOST = 'https://prithivmlmods-qwen-image-edit-2511-loras-fast.hf.space';
+const QWEN_KULKAS_HOST = 'https://kulkas2pintu-qwen-edit-image.hf.space';
 
 export interface GradioFileData {
   path: string;
@@ -19,6 +22,11 @@ export interface HfTryOnPlan {
   upperItem: WardrobeItem | null;
   bottomItem: WardrobeItem | null;
   overlayItems: WardrobeItem[];
+}
+
+export interface HfGenerativeResult {
+  imageUrl: string;
+  notice: string | null;
 }
 
 export function buildHfTryOnPlan(items: WardrobeItem[]): HfTryOnPlan {
@@ -45,8 +53,78 @@ export function buildHfTryOnPlan(items: WardrobeItem[]): HfTryOnPlan {
   return { upperItem, bottomItem, overlayItems };
 }
 
+function describeGarmentSlot(item: WardrobeItem): string {
+  const base = `${item.colorPalette} ${item.materialPattern} ${item.subCategory} (${item.name})`.replace(/\s+/g, ' ').trim();
+  if (item.isHijabOrHeadwear || (item.locker === 'modest' && !item.isOnePiece)) {
+    return `hijab/headwear: ${base}, draped naturally framing the face, hair, and collarbone with realistic soft cloth folds`;
+  }
+  if (item.locker === 'outerwear') {
+    return `outerwear jacket: ${base}, worn naturally over the shoulders and arms with realistic sleeve creases`;
+  }
+  if (item.locker === 'modest' && item.isOnePiece) {
+    return `full-length one-piece dress/gamis: ${base}, flowing naturally from shoulders to ankles`;
+  }
+  if (item.locker === 'tops') {
+    return `top: ${base}, fitted naturally over the torso`;
+  }
+  if (item.locker === 'bottoms') {
+    return `bottoms: ${base}, worn naturally from waist to ankles`;
+  }
+  if (item.locker === 'footwear') {
+    return `footwear: ${base}, worn cleanly on both feet standing on the floor`;
+  }
+  return `accessory: ${base}, integrated naturally with realistic strap and lighting`;
+}
+
+export function buildQwenOutfitPrompt(items: WardrobeItem[]): {
+  photoItems: WardrobeItem[];
+  prompt: string;
+} {
+  const hasOuterOrOnePiece = items.some(
+    (item) => item.locker === 'outerwear' || (item.locker === 'modest' && item.isOnePiece),
+  );
+  const filtered = items.filter((item) => {
+    if (hasOuterOrOnePiece && item.locker === 'tops') return false;
+    if (items.some((i) => i.locker === 'modest' && i.isOnePiece) && item.locker === 'bottoms') return false;
+    return true;
+  });
+
+  const priority: Record<string, number> = {
+    modest: 0,
+    outerwear: 1,
+    tops: 2,
+    bottoms: 3,
+    footwear: 4,
+    accessories: 5,
+  };
+  const sorted = [...filtered].sort((a, b) => (priority[a.locker] ?? 9) - (priority[b.locker] ?? 9));
+
+  const photoItems = sorted.filter((i) => Boolean(i.imageUrl)).slice(0, 5);
+  const photoIds = new Set(photoItems.map((i) => i.id));
+  const textOnlyItems = sorted.filter((i) => !photoIds.has(i.id));
+
+  const clauses: string[] = [];
+  photoItems.forEach((item, idx) => {
+    clauses.push(`from Image ${idx + 2}, dress the person in the ${describeGarmentSlot(item)}`);
+  });
+  textOnlyItems.forEach((item) => {
+    clauses.push(`also wear a ${describeGarmentSlot(item)}`);
+  });
+
+  const prompt = [
+    'Photorealistic full-body fashion lookbook edit of Image 1.',
+    'Strictly preserve the exact person identity, face, facial features, expression, skin tone, natural pose, body proportions, and studio background from Image 1.',
+    clauses.length > 0
+      ? `Outfit styling: ${clauses.join('; ')}.`
+      : 'Keep the person styled cleanly in cohesive modern fashion.',
+    'Blend every garment, fabric texture, hijab drape, footwear, and accessory seamlessly with natural shadows, realistic depth, and true cloth folds—no pasted stickers or harsh cutout borders.',
+  ].join(' ');
+
+  return { photoItems, prompt };
+}
+
 /**
- * Parses Gradio 4 (`[{url}]`) & Gradio 5 (`[[{image: {url}}]]`) SSE text from HF Spaces.
+ * Parses Gradio 4 (`[{url}]`), Gradio 5 (`[[{image: {url}}]]`), and API dict (`{"image": "data:image/..."}`) SSE text.
  */
 export function extractGradioSseOutputUrl(
   sseText: string,
@@ -54,22 +132,29 @@ export function extractGradioSseOutputUrl(
 ): string | null {
   const lines = sseText.split(/\r?\n/);
   let currentEvent = '';
+  const isGradio4Host =
+    baseHost.includes('idm-vton') || baseHost.includes('virtual-try-on');
 
   const resolveItemUrl = (entry: unknown): string | null => {
     if (!entry) return null;
-    if (typeof entry === 'string' && entry.startsWith('http')) return entry;
+    if (
+      typeof entry === 'string' &&
+      (entry.startsWith('http') || entry.startsWith('data:image/'))
+    ) {
+      return entry;
+    }
     if (typeof entry === 'object') {
       const obj = entry as {
         url?: string;
         path?: string;
-        image?: { url?: string; path?: string };
+        image?: string | { url?: string; path?: string };
       };
       if (obj.image) {
         return resolveItemUrl(obj.image);
       }
       if (typeof obj.url === 'string' && obj.url) return obj.url;
       if (typeof obj.path === 'string' && obj.path) {
-        const prefix = baseHost.includes('ootdiffusion') ? '/gradio_api/file=' : '/file=';
+        const prefix = isGradio4Host ? '/file=' : '/gradio_api/file=';
         return `${baseHost}${prefix}${obj.path}`;
       }
     }
@@ -285,6 +370,10 @@ async function fetchSseResultAsDataUrl(
       throw new Error(sseErr || 'HuggingFace ZeroGPU queue busy or timed out.');
     }
 
+    if (outUrl.startsWith('data:image/')) {
+      return outUrl;
+    }
+
     const outImgRes = await fetch(outUrl);
     if (!outImgRes.ok) {
       throw new Error(`Failed downloading generated HuggingFace image (${outImgRes.status}).`);
@@ -294,6 +383,122 @@ async function fetchSseResultAsDataUrl(
   } finally {
     clearTimeout(timer);
   }
+}
+
+async function callQwenTurboLightningHost(
+  personBlob: Blob,
+  garmentBlobs: Blob[],
+  prompt: string,
+  timeoutMs: number = 55000,
+): Promise<string> {
+  const uploaded = await Promise.all([
+    uploadGradioFile(QWEN_TURBO_HOST, '/gradio_api/upload', '/gradio_api/file=', personBlob, 'person.jpg'),
+    ...garmentBlobs.map((blob, i) =>
+      uploadGradioFile(QWEN_TURBO_HOST, '/gradio_api/upload', '/gradio_api/file=', blob, `garment_${i + 1}.jpg`),
+    ),
+  ]);
+
+  const gallery = uploaded.map((fileData) => ({ image: fileData, caption: null }));
+  const callRes = await fetch(`${QWEN_TURBO_HOST}/gradio_api/call/infer`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...getHfHeaders(),
+    },
+    body: JSON.stringify({
+      data: [gallery, prompt, 0, true, 1, 4, 256, 256, false, 1],
+    }),
+  });
+
+  if (!callRes.ok) {
+    throw new Error(`Qwen Turbo Lightning failed (${callRes.status}).`);
+  }
+
+  const callJson = (await callRes.json()) as { event_id?: string };
+  if (!callJson.event_id) {
+    throw new Error('Qwen Turbo Lightning did not return an event_id.');
+  }
+
+  return await fetchSseResultAsDataUrl(
+    QWEN_TURBO_HOST,
+    '/gradio_api/call/infer',
+    callJson.event_id,
+    timeoutMs,
+  );
+}
+
+async function callQwenFastLorasHost(
+  personBlob: Blob,
+  garmentBlobs: Blob[],
+  prompt: string,
+  timeoutMs: number = 55000,
+): Promise<string> {
+  const b64List = await Promise.all([personBlob, ...garmentBlobs].map((b) => blobToDataUrl(b)));
+  const callRes = await fetch(`${QWEN_LORAS_FAST_HOST}/gradio_api/call/edit_image`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...getHfHeaders(),
+    },
+    body: JSON.stringify({
+      data: [JSON.stringify(b64List), prompt, 'Hyper-Realistic-Portrait', 0, true, 1, 4],
+    }),
+  });
+
+  if (!callRes.ok) {
+    throw new Error(`Qwen LoRAs Fast failed (${callRes.status}).`);
+  }
+
+  const callJson = (await callRes.json()) as { event_id?: string };
+  if (!callJson.event_id) {
+    throw new Error('Qwen LoRAs Fast did not return an event_id.');
+  }
+
+  return await fetchSseResultAsDataUrl(
+    QWEN_LORAS_FAST_HOST,
+    '/gradio_api/call/edit_image',
+    callJson.event_id,
+    timeoutMs,
+  );
+}
+
+async function callQwenKulkasEditHost(
+  personBlob: Blob,
+  garmentBlob: Blob,
+  prompt: string,
+  timeoutMs: number = 50000,
+): Promise<string> {
+  const [personFile, garmentFile] = await Promise.all([
+    uploadGradioFile(QWEN_KULKAS_HOST, '/gradio_api/upload', '/gradio_api/file=', personBlob, 'person.jpg'),
+    uploadGradioFile(QWEN_KULKAS_HOST, '/gradio_api/upload', '/gradio_api/file=', garmentBlob, 'garment.jpg'),
+  ]);
+
+  const callRes = await fetch(`${QWEN_KULKAS_HOST}/gradio_api/call/edit`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...getHfHeaders(),
+    },
+    body: JSON.stringify({
+      data: [personFile, prompt, '', garmentFile, 0, true, 1, 4, true, 72, 1024, false, false],
+    }),
+  });
+
+  if (!callRes.ok) {
+    throw new Error(`Qwen Edit Space failed (${callRes.status}).`);
+  }
+
+  const callJson = (await callRes.json()) as { event_id?: string };
+  if (!callJson.event_id) {
+    throw new Error('Qwen Edit Space did not return an event_id.');
+  }
+
+  return await fetchSseResultAsDataUrl(
+    QWEN_KULKAS_HOST,
+    '/gradio_api/call/edit',
+    callJson.event_id,
+    timeoutMs,
+  );
 }
 
 async function callIdmVtonHost(
@@ -387,10 +592,7 @@ async function callOotDiffusionHost(
 }
 
 async function callServerHfRelay(
-  personDataUrl: string,
-  garmentDataUrl: string,
-  category: 'Upper-body' | 'Lower-body' | 'Dress',
-  garmentDesc: string,
+  payload: Record<string, unknown>,
 ): Promise<string> {
   const baseUrl = getApiBaseUrl();
   const controller = new AbortController();
@@ -399,7 +601,7 @@ async function callServerHfRelay(
     const res = await fetch(`${baseUrl}/api/hf/tryon`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ personDataUrl, garmentDataUrl, category, garmentDesc }),
+      body: JSON.stringify(payload),
       signal: controller.signal,
     });
     const contentType = (res.headers.get('content-type') || '').toLowerCase();
@@ -550,10 +752,71 @@ async function runHfTryOnStepWithMirrors(
       blobToDataUrl(personInfo.blob),
       blobToDataUrl(garmentInfo.blob),
     ]);
-    return await callServerHfRelay(personB64, garmentB64, category, garmentDesc);
+    return await callServerHfRelay({
+      personDataUrl: personB64,
+      garmentDataUrl: garmentB64,
+      category,
+      garmentDesc,
+    });
   } catch (relayErr) {
     const finalMsg = lastError?.message || (relayErr instanceof Error ? relayErr.message : '');
     throw new Error(formatFriendlyHfError(finalMsg));
+  }
+}
+
+async function tryFullOutfitWithQwen(
+  profile: BodyProfile,
+  items: WardrobeItem[],
+  onProgress?: (stage: string) => void,
+): Promise<string> {
+  const { photoItems, prompt } = buildQwenOutfitPrompt(items);
+  const [personInfo, ...garmentInfos] = await Promise.all([
+    srcToBlobWithSize(profile.photoDataUrl, 1024),
+    ...photoItems.map((item) => srcToBlobWithSize(item.imageUrl!, 768, true)),
+  ]);
+  const garmentBlobs = garmentInfos.map((g) => g.blob);
+
+  let lastError: Error = new Error('Qwen-Image-Edit-2511 ZeroGPU queue busy.');
+
+  if (garmentBlobs.length > 0) {
+    try {
+      onProgress?.('Qwen-Image-Edit-2511: Memadukan seluruh outfit & hijab secara natural...');
+      return await callQwenTurboLightningHost(personInfo.blob, garmentBlobs, prompt, 55000);
+    } catch (err) {
+      lastError = err instanceof Error ? err : new Error(String(err));
+    }
+
+    try {
+      onProgress?.('Qwen Fast Mirror: Mencoba server cadangan HuggingFace...');
+      return await callQwenFastLorasHost(personInfo.blob, garmentBlobs, prompt, 55000);
+    } catch (err) {
+      lastError = err instanceof Error ? err : new Error(String(err));
+    }
+
+    if (garmentBlobs.length === 1) {
+      try {
+        onProgress?.('Qwen Edit Mirror: Memadukan item pilihan...');
+        return await callQwenKulkasEditHost(personInfo.blob, garmentBlobs[0], prompt, 50000);
+      } catch (err) {
+        lastError = err instanceof Error ? err : new Error(String(err));
+      }
+    }
+  }
+
+  try {
+    onProgress?.('Mencoba relay Qwen via server...');
+    const [personB64, ...garmentB64s] = await Promise.all([
+      blobToDataUrl(personInfo.blob),
+      ...garmentBlobs.map((b) => blobToDataUrl(b)),
+    ]);
+    return await callServerHfRelay({
+      mode: 'qwen-full',
+      personDataUrl: personB64,
+      garmentDataUrls: garmentB64s,
+      prompt,
+    });
+  } catch {
+    throw lastError;
   }
 }
 
@@ -561,13 +824,27 @@ export async function renderHfGenerativeTryOn(
   profile: BodyProfile,
   items: WardrobeItem[],
   onProgress?: (stage: string) => void,
-): Promise<string> {
+): Promise<HfGenerativeResult> {
+  // 1) Primary: Multi-image Qwen-Image-Edit-2511 (full cohesive outfit including hijab, jacket, cargos & sneakers)
+  let qwenFailure: Error | null = null;
+  try {
+    const qwenImageUrl = await tryFullOutfitWithQwen(profile, items, onProgress);
+    return { imageUrl: qwenImageUrl, notice: null };
+  } catch (err) {
+    qwenFailure = err instanceof Error ? err : new Error(String(err));
+  }
+
+  // 2) Fallback: Specialized VTON (IDM-VTON + OOTDiffusion) when Qwen Space is unavailable
   const plan = buildHfTryOnPlan(items);
+  if (!plan.upperItem?.imageUrl && !plan.bottomItem?.imageUrl) {
+    throw new Error(formatFriendlyHfError(qwenFailure?.message || ''));
+  }
+
   let currentDataUrl = profile.photoDataUrl;
-  const fallbackOverlayItems = [...plan.overlayItems];
+  let generatedClothing = false;
 
   if (plan.upperItem?.imageUrl) {
-    onProgress?.(`HF AI Try-On: Generating ${plan.upperItem.name}...`);
+    onProgress?.(`HF Try-On: Generating ${plan.upperItem.name}...`);
     const category = plan.upperItem.isOnePiece ? 'Dress' : 'Upper-body';
     const desc = `${plan.upperItem.colorPalette} ${plan.upperItem.subCategory} ${plan.upperItem.name}`;
     currentDataUrl = await runHfTryOnStepWithMirrors(
@@ -577,10 +854,11 @@ export async function renderHfGenerativeTryOn(
       desc,
       onProgress,
     );
+    generatedClothing = true;
   }
 
   if (plan.bottomItem?.imageUrl) {
-    onProgress?.(`HF AI Try-On: Fitting ${plan.bottomItem.name}...`);
+    onProgress?.(`HF Try-On: Fitting ${plan.bottomItem.name}...`);
     const desc = `${plan.bottomItem.colorPalette} ${plan.bottomItem.subCategory} ${plan.bottomItem.name}`;
     try {
       currentDataUrl = await runHfTryOnStepWithMirrors(
@@ -590,27 +868,44 @@ export async function renderHfGenerativeTryOn(
         desc,
         onProgress,
       );
+      generatedClothing = true;
     } catch (err) {
-      if (!plan.upperItem) {
+      if (!generatedClothing) {
         throw err instanceof Error ? err : new Error(formatFriendlyHfError(String(err)));
       }
-      // Keep Pass 1 upper garment intact and layer bottoms fast locally
-      fallbackOverlayItems.unshift(plan.bottomItem);
     }
   }
 
-  if (fallbackOverlayItems.length > 0) {
-    onProgress?.('HF AI Try-On: Finishing headwear, footwear & accessories...');
-    const { renderLocalPoseTryOn } = await import('./localBodyTryOn');
-    const finished = await renderLocalPoseTryOn(
-      { ...profile, photoDataUrl: currentDataUrl },
-      fallbackOverlayItems,
-      { onProgress, neuralBudgetMs: 12000 },
-    );
-    if (finished.imageUrl) {
-      currentDataUrl = finished.imageUrl;
+  // Never ruin photorealistic HF AI images by pasting 2D stickers over head/feet; try Qwen hijab blend if available
+  const hijabItem = plan.overlayItems.find(
+    (item) => (item.isHijabOrHeadwear || (item.locker === 'modest' && !item.isOnePiece)) && item.imageUrl,
+  );
+  let unblendedExtras = plan.overlayItems.length;
+
+  if (hijabItem?.imageUrl) {
+    try {
+      onProgress?.(`Qwen Hijab Blend: Menyesuaikan ${hijabItem.name}...`);
+      const [bodyInfo, hijabInfo] = await Promise.all([
+        srcToBlobWithSize(currentDataUrl, 1024),
+        srcToBlobWithSize(hijabItem.imageUrl, 768, true),
+      ]);
+      currentDataUrl = await callQwenKulkasEditHost(
+        bodyInfo.blob,
+        hijabInfo.blob,
+        `Keep the exact outfit, face, pose, and studio background of Image 1, and naturally drape the ${hijabItem.colorPalette} ${hijabItem.subCategory} from Image 2 neatly around her head and neck with soft realistic chiffon folds.`,
+        50000,
+      );
+      unblendedExtras = Math.max(0, unblendedExtras - 1);
+    } catch {
+      // Keep clean photorealistic upper/lower look without sticking a 2D cutout over her face
     }
   }
 
-  return currentDataUrl;
+  return {
+    imageUrl: currentDataUrl,
+    notice:
+      unblendedExtras > 0
+        ? 'Atasan & bawahan sudah dipadukan AI; hijab/sepatu dilewati karena antrean Qwen penuh (tidak ditempel stiker 2D).'
+        : null,
+  };
 }

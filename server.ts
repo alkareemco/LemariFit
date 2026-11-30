@@ -317,18 +317,27 @@ async function startServer() {
 
   app.post('/api/hf/tryon', async (req, res) => {
     try {
-      const { personDataUrl, garmentDataUrl, category = 'Upper-body', garmentDesc = 'garment' } =
-        req.body as {
-          personDataUrl?: string;
-          garmentDataUrl?: string;
-          category?: 'Upper-body' | 'Lower-body' | 'Dress';
-          garmentDesc?: string;
-        };
+      const {
+        mode = 'single',
+        personDataUrl,
+        garmentDataUrl,
+        garmentDataUrls = [],
+        prompt = '',
+        category = 'Upper-body',
+        garmentDesc = 'garment',
+      } = req.body as {
+        mode?: 'single' | 'qwen-full';
+        personDataUrl?: string;
+        garmentDataUrl?: string;
+        garmentDataUrls?: string[];
+        prompt?: string;
+        category?: 'Upper-body' | 'Lower-body' | 'Dress';
+        garmentDesc?: string;
+      };
 
       const pParsed = parseDataUrl(personDataUrl);
-      const gParsed = parseDataUrl(garmentDataUrl);
-      if (!pParsed || !gParsed) {
-        res.status(400).json({ error: 'Missing personDataUrl or garmentDataUrl.' });
+      if (!pParsed) {
+        res.status(400).json({ error: 'Missing personDataUrl.' });
         return;
       }
 
@@ -361,6 +370,7 @@ async function startServer() {
       };
 
       const fetchImgDataUrl = async (url: string) => {
+        if (url.startsWith('data:image/')) return url;
         const imgRes = await fetch(url, { headers: hfHeaders });
         if (!imgRes.ok) throw new Error(`Image fetch failed (${imgRes.status})`);
         const buf = Buffer.from(await imgRes.arrayBuffer());
@@ -378,8 +388,12 @@ async function startServer() {
             try {
               const parsed = JSON.parse(t.slice(5).trim()) as unknown[];
               const first = Array.isArray(parsed[0]) ? parsed[0][0] : parsed[0];
+              if (typeof first === 'string' && (first.startsWith('http') || first.startsWith('data:image/'))) {
+                return first;
+              }
               if (first && typeof first === 'object') {
-                const obj = first as { url?: string; image?: { url?: string } };
+                const obj = first as { url?: string; image?: string | { url?: string } };
+                if (typeof obj.image === 'string') return obj.image;
                 return obj.image?.url || obj.url || null;
               }
             } catch {
@@ -411,6 +425,84 @@ async function startServer() {
         }
         return null;
       };
+
+      if (mode === 'qwen-full') {
+        const garmentParsedList = garmentDataUrls
+          .map((u) => parseDataUrl(u))
+          .filter((x): x is { mimeType: string; data: string } => Boolean(x));
+        if (garmentParsedList.length === 0) {
+          res.status(400).json({ error: 'Missing garmentDataUrls for Qwen try-on.' });
+          return;
+        }
+
+        const qwenCandidates: Array<() => Promise<string>> = [
+          async () => {
+            const host = 'https://lpx55-qwen-image-edit-2511-turbo-lightning.hf.space';
+            const files = await Promise.all([
+              uploadFile(host, '/gradio_api/upload', '/gradio_api/file=', pParsed, 'person.jpg'),
+              ...garmentParsedList.map((g, i) =>
+                uploadFile(host, '/gradio_api/upload', '/gradio_api/file=', g, `g_${i + 1}.jpg`),
+              ),
+            ]);
+            const gallery = files.map((f) => ({ image: f, caption: null }));
+            const callRes = await fetch(`${host}/gradio_api/call/infer`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', ...hfHeaders },
+              body: JSON.stringify({ data: [gallery, prompt, 0, true, 1, 4, 256, 256, false, 1] }),
+            });
+            if (!callRes.ok) throw new Error(`Qwen Turbo failed (${callRes.status})`);
+            const { event_id } = (await callRes.json()) as { event_id?: string };
+            if (!event_id) throw new Error('Qwen Turbo missing event_id');
+            const sse = await fetch(`${host}/gradio_api/call/infer/${event_id}`, {
+              headers: hfHeaders,
+            }).then((r) => r.text());
+            const outUrl = extractUrlFromSse(sse);
+            if (!outUrl) throw new Error(extractErrorFromSse(sse) || 'Qwen Turbo returned no image');
+            return await fetchImgDataUrl(outUrl);
+          },
+          async () => {
+            const host = 'https://prithivmlmods-qwen-image-edit-2511-loras-fast.hf.space';
+            const allB64 = [personDataUrl!, ...garmentDataUrls].slice(0, 6);
+            const callRes = await fetch(`${host}/gradio_api/call/edit_image`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', ...hfHeaders },
+              body: JSON.stringify({
+                data: [JSON.stringify(allB64), prompt, 'Hyper-Realistic-Portrait', 0, true, 1, 4],
+              }),
+            });
+            if (!callRes.ok) throw new Error(`Qwen LoRAs Fast failed (${callRes.status})`);
+            const { event_id } = (await callRes.json()) as { event_id?: string };
+            if (!event_id) throw new Error('Qwen LoRAs Fast missing event_id');
+            const sse = await fetch(`${host}/gradio_api/call/edit_image/${event_id}`, {
+              headers: hfHeaders,
+            }).then((r) => r.text());
+            const outUrl = extractUrlFromSse(sse);
+            if (!outUrl) throw new Error(extractErrorFromSse(sse) || 'Qwen LoRAs Fast returned no image');
+            return await fetchImgDataUrl(outUrl);
+          },
+        ];
+
+        let qwenErr: unknown;
+        for (const runQwen of qwenCandidates) {
+          try {
+            const imageUrl = await runQwen();
+            res.json({ imageUrl });
+            return;
+          } catch (err) {
+            qwenErr = err;
+          }
+        }
+        res.status(503).json({
+          error: qwenErr instanceof Error ? qwenErr.message : 'Qwen relay unavailable.',
+        });
+        return;
+      }
+
+      const gParsed = parseDataUrl(garmentDataUrl);
+      if (!gParsed) {
+        res.status(400).json({ error: 'Missing garmentDataUrl.' });
+        return;
+      }
 
       const runIdmMirror = async (host: string) => {
         const [pf, gf] = await Promise.all([

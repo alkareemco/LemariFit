@@ -332,11 +332,11 @@ async function buildLocalVisualResult(
   let hfFallbackReason: string | null = null;
   if (visualMode === 'hf-diffusion') {
     try {
-      onProgress?.('Step 2/2: Generating photorealistic Try-On via HuggingFace AI...');
-      const hfImageUrl = await renderHfGenerativeTryOn(profile, items, onProgress);
+      onProgress?.('Step 2/2: Generating outfit seamlessly via Qwen & HuggingFace AI...');
+      const hfResult = await renderHfGenerativeTryOn(profile, items, onProgress);
       return {
-        generatedImageUrl: hfImageUrl,
-        tryOnImageError: null,
+        generatedImageUrl: hfResult.imageUrl,
+        tryOnImageError: hfResult.notice,
         isCompositeFallback: false,
         visualSource: 'hf-diffusion',
       };

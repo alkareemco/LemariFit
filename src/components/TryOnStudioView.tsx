@@ -93,7 +93,7 @@ export function TryOnStudioView({
   const [isGenerating, setIsGenerating] = useState(false);
   const [visualMode, setVisualMode] = useState<TryOnVisualMode>('hf-diffusion');
   const [stageMessage, setStageMessage] = useState<string>(
-    'Photorealistic HuggingFace AI Try-On with fast on-device U2-Net & Pose backup.',
+    'Qwen-Image-Edit-2511 & HF AI full-outfit blending with fast on-device U2-Net + Pose backup.',
   );
   const [critique, setCritique] = useState<TryOnCritique | null>(null);
   const [generatedImageUrl, setGeneratedImageUrl] = useState<string | null>(null);
@@ -435,7 +435,7 @@ export function TryOnStudioView({
                   : 'text-gray-600 hover:text-gray-900'
               }`}
             >
-              HF AI Try-On
+              Qwen &amp; HF AI
             </button>
             <button
               type="button"

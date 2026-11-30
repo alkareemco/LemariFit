@@ -809,8 +809,8 @@ function makeSilhouetteGarmentFallback(item: WardrobeItem): HTMLCanvasElement {
 }
 
 /**
- * Tailored Pashmina / Hijab drape covering hair, ears, and neck with a smooth
- * centered facial oval opening and crinkle fabric texture extracted from center swatch.
+ * Tailored Pashmina / Hijab drape covering hair, ears, and neck with a soft
+ * feathered facial contour opening and realistic studio fold shading.
  */
 function drawTailoredHijabDrape(
   ctx: CanvasRenderingContext2D,
@@ -834,13 +834,13 @@ function drawTailoredHijabDrape(
   const w = box.width;
   const h = box.height;
 
-  // Natural crown dome tapering gracefully down onto collarbones
+  // Natural crown dome tapering gracefully onto collarbones with soft shoulder drape
   tCtx.beginPath();
-  tCtx.moveTo(-w * 0.45, -h * 0.08);
-  tCtx.bezierCurveTo(-w * 0.46, -h * 0.56, w * 0.46, -h * 0.56, w * 0.45, -h * 0.08);
-  tCtx.bezierCurveTo(w * 0.49, h * 0.2, w * 0.52, h * 0.42, w * 0.34, h * 0.48);
-  tCtx.quadraticCurveTo(0, h * 0.54, -w * 0.34, h * 0.48);
-  tCtx.bezierCurveTo(-w * 0.52, h * 0.42, -w * 0.49, h * 0.2, -w * 0.45, -h * 0.08);
+  tCtx.moveTo(-w * 0.44, -h * 0.08);
+  tCtx.bezierCurveTo(-w * 0.45, -h * 0.54, w * 0.45, -h * 0.54, w * 0.44, -h * 0.08);
+  tCtx.bezierCurveTo(w * 0.48, h * 0.22, w * 0.52, h * 0.42, w * 0.36, h * 0.47);
+  tCtx.quadraticCurveTo(0, h * 0.53, -w * 0.36, h * 0.47);
+  tCtx.bezierCurveTo(-w * 0.52, h * 0.42, -w * 0.48, h * 0.22, -w * 0.44, -h * 0.08);
   tCtx.closePath();
   tCtx.clip();
 
@@ -848,43 +848,38 @@ function drawTailoredHijabDrape(
   tCtx.fillRect(-w / 2, -h / 2, w, h);
 
   if (sourceCanvas) {
-    const sx = Math.round(sourceCanvas.width * 0.26);
-    const sy = Math.round(sourceCanvas.height * 0.22);
-    const sw = Math.max(1, Math.round(sourceCanvas.width * 0.48));
-    const sh = Math.max(1, Math.round(sourceCanvas.height * 0.48));
-    tCtx.globalAlpha = 0.5;
+    const sx = Math.round(sourceCanvas.width * 0.28);
+    const sy = Math.round(sourceCanvas.height * 0.24);
+    const sw = Math.max(1, Math.round(sourceCanvas.width * 0.44));
+    const sh = Math.max(1, Math.round(sourceCanvas.height * 0.44));
+    tCtx.globalAlpha = 0.55;
     tCtx.drawImage(sourceCanvas, sx, sy, sw, sh, -w / 2, -h / 2, w, h);
     tCtx.globalAlpha = 1;
   }
 
   const grad = tCtx.createLinearGradient(-w * 0.42, -h * 0.42, w * 0.42, h * 0.45);
-  grad.addColorStop(0, 'rgba(255,255,255,0.16)');
+  grad.addColorStop(0, 'rgba(255,255,255,0.18)');
   grad.addColorStop(0.55, 'rgba(0,0,0,0.02)');
-  grad.addColorStop(1, 'rgba(0,0,0,0.16)');
+  grad.addColorStop(1, 'rgba(0,0,0,0.14)');
   tCtx.fillStyle = grad;
   tCtx.fillRect(-w / 2, -h / 2, w, h);
   tCtx.restore();
 
-  // Delicate chiffon fold rim around face window (no harsh dark chin band)
-  tCtx.save();
-  tCtx.strokeStyle = 'rgba(120, 98, 76, 0.18)';
-  tCtx.lineWidth = 3;
-  tCtx.beginPath();
-  tCtx.ellipse(faceOval.cx, faceOval.cy, faceOval.rx + 1.5, faceOval.ry + 1.5, 0, 0, Math.PI * 2);
-  tCtx.stroke();
-  tCtx.restore();
-
+  // Soft feathered face window so hijab naturally hugs forehead, cheeks & jawline
   tCtx.save();
   tCtx.globalCompositeOperation = 'destination-out';
+  tCtx.filter = 'blur(4px)';
   tCtx.fillStyle = '#000';
   tCtx.beginPath();
-  tCtx.ellipse(faceOval.cx, faceOval.cy, faceOval.rx, faceOval.ry, 0, 0, Math.PI * 2);
+  tCtx.ellipse(faceOval.cx, faceOval.cy - faceOval.ry * 0.04, faceOval.rx * 1.06, faceOval.ry * 1.04, 0, 0, Math.PI * 2);
   tCtx.fill();
+  tCtx.filter = 'none';
   tCtx.restore();
 
   ctx.save();
-  ctx.shadowColor = 'rgba(17, 24, 39, 0.16)';
-  ctx.shadowBlur = 8;
+  ctx.globalAlpha = 0.94;
+  ctx.shadowColor = 'rgba(17, 24, 39, 0.14)';
+  ctx.shadowBlur = 10;
   ctx.shadowOffsetY = 2;
   ctx.drawImage(temp, 0, 0);
   ctx.restore();
