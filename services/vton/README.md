@@ -1,15 +1,20 @@
 # Generative VTON open-source (Leffa / IDM / OOT)
 
+## Tanpa laptop (gratis)
+
+Lihat **`/FREE_NO_LAPTOP.md`**: APK → Hugging Face Spaces, atau notebook Colab  
+`LemariFit_Free_Colab.ipynb` (tempel URL tunnel di AI Lokal).
+
 ## Kenapa tidak “langsung di HP tanpa batas”?
 
 Try-on fotorealistik kelas berbayar = **model diffusion** (Leffa, IDM-VTON, CatVTON).  
-Itu **butuh GPU NVIDIA**. CPU HP / VM tanpa GPU tidak akan menyamai kualitas itu.
+Itu **butuh GPU**. CPU HP tidak akan menyamai kualitas itu.
 
 Yang bisa unlimited + realistis:
 
-1. Install Leffa di **PC/laptop ber-GPU** (`./setup_local_gpu.sh`)
+1. Install Leffa di **PC ber-GPU** (`./setup_local_gpu.sh`) — atau pinjam GPU Colab
 2. Jalankan proxy `server.py` di port **7861**
-3. Di LemariFit (APK/web) → **AI Lokal** → isi `http://IP-PC:7861`
+3. Di LemariFit (APK/web) → **AI Lokal** → isi URL server
 
 ## Proxy (selalu jalan di mesin GPU)
 

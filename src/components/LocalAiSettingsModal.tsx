@@ -57,8 +57,8 @@ export function LocalAiSettingsModal({ isOpen, onClose }: LocalAiSettingsModalPr
               Server AI Lokal (GPU)
             </h2>
             <p className="mt-1 text-xs leading-relaxed text-gray-500">
-              APK cuma kirim foto. Kerja berat di Python + GPU PC kamu, lalu hasilnya dilempar
-              balik ke APK.
+              Tanpa laptop? Kosongkan saja — APK pakai Hugging Face gratis (ada kuota harian). Lihat{' '}
+              <code className="font-mono text-[10px]">FREE_NO_LAPTOP.md</code>.
             </p>
           </div>
           <button
@@ -73,16 +73,17 @@ export function LocalAiSettingsModal({ isOpen, onClose }: LocalAiSettingsModalPr
 
         <ol className="mt-4 space-y-2 rounded-2xl border border-gray-100 bg-[#FAFAFA] px-3.5 py-3 text-[11px] leading-relaxed text-gray-600">
           <li>
-            <span className="font-semibold text-gray-800">1.</span> Di PC GPU jalankan Leffa +{' '}
-            <code className="font-mono text-[10px]">python3 services/vton/server.py</code>
+            <span className="font-semibold text-gray-800">Gratis tanpa PC:</span> biarkan kosong +
+            pakai mode Generatif (HF Spaces).
           </li>
           <li>
-            <span className="font-semibold text-gray-800">2.</span> Isi URL di bawah (contoh{' '}
-            <code className="font-mono text-[10px]">http://192.168.1.20:7861</code>)
+            <span className="font-semibold text-gray-800">Colab gratis:</span> jalankan{' '}
+            <code className="font-mono text-[10px]">LemariFit_Free_Colab.ipynb</code> → tempel URL{' '}
+            <code className="font-mono text-[10px]">https://….trycloudflare.com</code>
           </li>
           <li>
-            <span className="font-semibold text-gray-800">3.</span> Generate di Try-On → foto dikirim
-            ke Python → hasil tampil lagi di APK
+            <span className="font-semibold text-gray-800">PC GPU:</span>{' '}
+            <code className="font-mono text-[10px]">http://192.168.x.x:7861</code>
           </li>
         </ol>
 

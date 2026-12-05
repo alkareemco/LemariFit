@@ -1,56 +1,32 @@
-# APK download + foto diproses Python GPU + hasil balik ke APK
+# APK online (gratis, tanpa laptop)
 
-Ini skema yang kamu mau:
+## Paling realistis tanpa laptop
 
 ```
-1) GitHub Actions  →  build APK  →  Releases (download)
-2) HP (APK)        →  kirim foto + baju  →  Python GPU (PC)
-3) Python GPU      →  hasil try-on       →  balik ke APK (ditampilkan)
+Download APK  →  Generatif AI  →  foto ke Hugging Face (Leffa/IDM)  →  hasil di APK
 ```
 
-GitHub Actions **hanya** bikin & upload APK.  
-GPU **tidak** jalan di Actions — harus di PC NVIDIA (atau RunPod/Colab) yang kamu hidupkan.
+1. Unduh: https://github.com/alkareemco/LemariFit/releases/latest  
+2. Secret repo `HF_TOKEN` (akun HF gratis) → rebuild APK  
+3. Generate dengan internet  
 
-## Link download APK (setelah merge ke main)
+Detail + batas kuota + opsi Colab: **`FREE_NO_LAPTOP.md`**
 
-https://github.com/alkareemco/LemariFit/releases/latest
+## Alur lengkap (kalau punya GPU / Colab)
 
-## Cara pakai (putaran foto → Python → APK)
-
-### A. Di PC ber-GPU (sekali setup)
-
-```bash
-cd services/vton
-./setup_local_gpu.sh
-# terminal 1 — model Leffa
-cd Leffa && source .venv/bin/activate && python app.py
-# terminal 2 — API yang APK panggil
-LEFFA_LOCAL_URL=http://127.0.0.1:7860 python3 server.py
+```
+APK  →  kirim foto  →  Python GPU (PC / Colab)  →  imageUrl balik ke APK
 ```
 
-Server Python mendengar di **port 7861**. Pastikan HP & PC satu WiFi.
+- PC NVIDIA: `LOCAL_GPU.md`  
+- Colab gratis dari HP: `services/vton/LemariFit_Free_Colab.ipynb` → tempel URL di **AI Lokal**
 
-### B. Di APK
+## Secrets Actions
 
-1. Install APK dari Releases  
-2. Buka **AI Lokal** → isi `http://IP-PC-KAMU:7861` → **Simpan & Tes**  
-3. Mode **Generatif AI** → pilih foto + outfit → Generate  
+| Secret | Wajib? | Fungsi |
+|---|---|---|
+| `HF_TOKEN` | Disarankan | Kuota ZeroGPU lebih besar |
+| `VITE_API_BASE_URL` | Opsional | Bake URL Colab/PC ke APK |
+| `GEMINI_API_KEY` | Opsional | Stylist cloud |
 
-Alur di dalam app:
-
-1. APK mengirim foto tubuh + foto baju ke `POST /tryon/multi`  
-2. `services/vton/server.py` (Python) jalanin Leffa di GPU  
-3. Server balas `imageUrl` (JPEG base64)  
-4. APK tampilkan hasilnya di layar Try-On  
-
-Tanpa URL AI Lokal, APK jatuh ke Hugging Face Spaces (ada kuota harian).
-
-## Secrets Actions (opsional)
-
-| Secret | Fungsi |
-|---|---|
-| `HF_TOKEN` | Kuota ZeroGPU lebih besar kalau tanpa PC GPU |
-| `VITE_API_BASE_URL` | Bake URL server GPU ke APK (tanpa isi manual di app) |
-| `GEMINI_API_KEY` | Stylist cloud (opsional) |
-
-Detail setup GPU: `LOCAL_GPU.md`.
+GitHub Actions **hanya** build & upload APK — bukan server GPU.

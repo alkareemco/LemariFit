@@ -1,7 +1,9 @@
 # AI try-on lokal: foto dari APK → Python GPU → hasil balik APK
 
-Model open-source kelas try-on berbayar (Leffa, IDM-VTON, dll.) **wajib GPU NVIDIA**.  
-HP hanya kirim foto & terima hasil — kerja berat di PC.
+**Tidak punya laptop?** Pakai jalur gratis di `FREE_NO_LAPTOP.md` (HF Spaces / Colab).
+
+Model open-source kelas try-on berbayar (Leffa, IDM-VTON, dll.) **wajib GPU**.  
+HP hanya kirim foto & terima hasil — kerja berat di cloud/PC.
 
 ## Alur
 
