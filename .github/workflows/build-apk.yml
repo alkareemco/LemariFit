@@ -38,22 +38,31 @@ jobs:
         run: |
           npm install --legacy-peer-deps || npm install
 
-      - name: Inject Environment Secrets (.env)
+      - name: Inject Environment Secrets (.env) — makes APK online
         run: |
           touch .env .env.local
+          # Optional private backend (your VPS / Railway / PC tunnel). Leave empty to use
+          # built-in online mode: APK calls Leffa/IDM Hugging Face Spaces directly.
+          if [ -n "${{ secrets.VITE_API_BASE_URL }}" ]; then
+            echo "VITE_API_BASE_URL=${{ secrets.VITE_API_BASE_URL }}" >> .env
+            echo "VITE_API_BASE_URL=${{ secrets.VITE_API_BASE_URL }}" >> .env.local
+            echo "API_BASE injected"
+          else
+            echo "No VITE_API_BASE_URL — APK will use online HF Spaces (Leffa/IDM) directly"
+          fi
           if [ -n "${{ secrets.GEMINI_API_KEY }}" ]; then
             echo "GEMINI_API_KEY=${{ secrets.GEMINI_API_KEY }}" >> .env
             echo "VITE_GEMINI_API_KEY=${{ secrets.GEMINI_API_KEY }}" >> .env
             echo "GEMINI_API_KEY=${{ secrets.GEMINI_API_KEY }}" >> .env.local
             echo "VITE_GEMINI_API_KEY=${{ secrets.GEMINI_API_KEY }}" >> .env.local
           fi
-          if [ -n "${{ secrets.VITE_API_BASE_URL }}" ]; then
-            echo "VITE_API_BASE_URL=${{ secrets.VITE_API_BASE_URL }}" >> .env
-            echo "VITE_API_BASE_URL=${{ secrets.VITE_API_BASE_URL }}" >> .env.local
-          fi
+          # Strongly recommended for APK online generate (raises ZeroGPU daily quota)
           if [ -n "${{ secrets.HF_TOKEN }}" ]; then
             echo "VITE_HF_TOKEN=${{ secrets.HF_TOKEN }}" >> .env
             echo "VITE_HF_TOKEN=${{ secrets.HF_TOKEN }}" >> .env.local
+            echo "HF_TOKEN injected for online generative try-on"
+          else
+            echo "WARNING: HF_TOKEN secret missing — online generate uses guest ZeroGPU (~2 min/day)"
           fi
 
       - name: Build web app
@@ -135,16 +144,52 @@ jobs:
           path: android/app/build/outputs/apk/debug/lemarifit-debug.apk
           retention-days: 90
 
-      - name: Create GitHub Release
+      - name: Create versioned GitHub Release
         uses: softprops/action-gh-release@v2
         if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
         with:
           tag_name: v${{ github.run_number }}
           name: LemariFit APK v${{ github.run_number }}
           body: |
-            ## LemariFit v${{ github.run_number }}
+            ## LemariFit APK v${{ github.run_number }} (online)
+
+            **Download:** asset `lemarifit-debug.apk` di bawah.
+
+            Link release terbaru selalu:
+            https://github.com/${{ github.repository }}/releases/latest
+
+            ### Mode online (tanpa server sendiri)
+            - APK memanggil **Leffa / IDM-VTON** di Hugging Face Spaces lewat internet
+            - Tambahkan secret repo `HF_TOKEN` (token HF gratis) agar kuota generate lebih besar (~5 menit GPU/hari)
+            - Opsional: `VITE_API_BASE_URL` = URL backend/PC GPU kamu untuk unlimited lokal
+
+            ### Build
             - App ID: `com.alkareemco.lemarifit`
-            - Automated Android Debug APK build from commit `${{ github.sha }}`
+            - Commit: `${{ github.sha }}`
           files: android/app/build/outputs/apk/debug/lemarifit-debug.apk
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Update rolling apk-latest release (stable download link)
+        if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: apk-latest
+          name: LemariFit APK (latest)
+          body: |
+            ## Download APK terbaru
+
+            File: **lemarifit-debug.apk**
+
+            Link tetap (selalu build main terakhir):
+            https://github.com/${{ github.repository }}/releases/tag/apk-latest
+
+            Atau halaman Releases:
+            https://github.com/${{ github.repository }}/releases/latest
+
+            APK ini **online**: Generatif AI → Leffa/IDM Spaces.
+            Set secret `HF_TOKEN` di repo untuk kuota harian lebih nyaman.
+          files: android/app/build/outputs/apk/debug/lemarifit-debug.apk
+          make_latest: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

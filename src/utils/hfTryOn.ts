@@ -4,9 +4,12 @@ import { getRuntimeApiBaseUrl } from './runtimeConfig';
 import { isHijabSubCategoryOrLabel } from './wardrobeRules';
 
 const IDM_VTON_HOSTS = [
-  'https://yisol-idm-vton.hf.space',
   'https://nymbo-virtual-try-on.hf.space',
+  'https://yisol-idm-vton.hf.space',
 ] as const;
+
+/** Open-source Leffa Space — used directly from APK when no private VTON server is set. */
+const LEFFA_HOST = 'https://franciszzj-leffa.hf.space';
 
 const OOT_DIFFUSION_HOST = 'https://levihsu-ootdiffusion.hf.space';
 const QWEN_AET256_HOST = 'https://aet256-qwen-image-edit-rapid-aio-loras-experimental.hf.space';
@@ -962,43 +965,139 @@ function mapItemToLeffaType(item: WardrobeItem): 'upper_body' | 'lower_body' | '
   return null;
 }
 
+async function dataUrlToBlob(dataUrl: string): Promise<Blob> {
+  const res = await fetch(dataUrl);
+  return res.blob();
+}
+
+/** Direct Gradio call to Leffa Space — works from APK without a private backend. */
+async function callLeffaHostDirect(
+  personBlob: Blob,
+  garmentBlob: Blob,
+  garmentType: 'upper_body' | 'lower_body' | 'dresses',
+  timeoutMs: number = 90000,
+): Promise<string> {
+  const [personFile, garmentFile] = await Promise.all([
+    uploadGradioFile(LEFFA_HOST, '/gradio_api/upload', '/gradio_api/file=', personBlob, 'person.jpg'),
+    uploadGradioFile(
+      LEFFA_HOST,
+      '/gradio_api/upload',
+      '/gradio_api/file=',
+      garmentBlob,
+      'garment.jpg',
+    ),
+  ]);
+
+  const callRes = await fetch(`${LEFFA_HOST}/gradio_api/call/leffa_predict_vt`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...getHfHeaders(),
+    },
+    body: JSON.stringify({
+      data: [
+        personFile,
+        garmentFile,
+        true,
+        30,
+        2.5,
+        42,
+        'viton_hd',
+        garmentType,
+        false,
+      ],
+    }),
+  });
+  if (!callRes.ok) {
+    throw new Error(`Leffa Space failed (${callRes.status})`);
+  }
+  const { event_id } = (await callRes.json()) as { event_id?: string };
+  if (!event_id) throw new Error('Leffa missing event_id');
+  return fetchSseResultAsDataUrl(
+    LEFFA_HOST,
+    '/gradio_api/call/leffa_predict_vt',
+    event_id,
+    timeoutMs,
+  );
+}
+
+async function runOnlineClientVton(
+  personDataUrl: string,
+  garments: Array<{ dataUrl: string; type: 'upper_body' | 'lower_body' | 'dresses'; desc: string }>,
+  onProgress?: (stage: string) => void,
+): Promise<string> {
+  let current = personDataUrl;
+  for (let i = 0; i < garments.length; i++) {
+    const g = garments[i];
+    const preferIdm = i > 0;
+    onProgress?.(
+      preferIdm
+        ? `Online IDM-VTON: lapisan ${g.desc}...`
+        : `Online Leffa: merekayasa ${g.desc} fotorealistik...`,
+    );
+    const [personBlob, garmentBlob] = await Promise.all([
+      dataUrlToBlob(current),
+      srcToBlobWithSize(g.dataUrl, 768, true).then((x) => x.blob),
+    ]);
+
+    if (!preferIdm) {
+      try {
+        current = await callLeffaHostDirect(personBlob, garmentBlob, g.type, 90000);
+        continue;
+      } catch {
+        // fall through to IDM
+      }
+    }
+
+    const category =
+      g.type === 'dresses' ? 'Dress' : g.type === 'lower_body' ? 'Lower-body' : 'Upper-body';
+    current = await runHfTryOnStepWithMirrors(current, g.dataUrl, category, g.desc, onProgress);
+  }
+  return current;
+}
+
 async function runLeffaGenerativeTryOn(
   profile: BodyProfile,
   items: WardrobeItem[],
   onProgress?: (stage: string) => void,
 ): Promise<string> {
-  const garments: Array<{ dataUrl: string; type: 'upper_body' | 'lower_body' | 'dresses' }> = [];
-  // Prefer outerwear over tee when both exist for a cleaner single upper pass, else stack tee then outer via multi
+  const garments: Array<{
+    dataUrl: string;
+    type: 'upper_body' | 'lower_body' | 'dresses';
+    desc: string;
+  }> = [];
   const onePiece = items.find((i) => i.locker === 'modest' && i.isOnePiece && i.imageUrl);
   const outer = items.find((i) => i.locker === 'outerwear' && i.imageUrl);
   const top = items.find((i) => i.locker === 'tops' && i.imageUrl);
   const bottom = items.find((i) => i.locker === 'bottoms' && i.imageUrl);
 
   if (onePiece?.imageUrl) {
-    garments.push({ dataUrl: onePiece.imageUrl, type: 'dresses' });
+    garments.push({
+      dataUrl: onePiece.imageUrl,
+      type: 'dresses',
+      desc: onePiece.name,
+    });
   } else {
-    // Inner tee first so outer can layer over generated result when both exist
-    if (top?.imageUrl) garments.push({ dataUrl: top.imageUrl, type: 'upper_body' });
-    if (outer?.imageUrl && !top?.imageUrl) {
-      garments.push({ dataUrl: outer.imageUrl, type: 'upper_body' });
+    if (top?.imageUrl) {
+      garments.push({ dataUrl: top.imageUrl, type: 'upper_body', desc: top.name });
     }
-    if (bottom?.imageUrl) garments.push({ dataUrl: bottom.imageUrl, type: 'lower_body' });
+    if (outer?.imageUrl && !top?.imageUrl) {
+      garments.push({ dataUrl: outer.imageUrl, type: 'upper_body', desc: outer.name });
+    }
+    if (bottom?.imageUrl) {
+      garments.push({ dataUrl: bottom.imageUrl, type: 'lower_body', desc: bottom.name });
+    }
   }
 
   if (garments.length === 0) {
     throw new Error('Tidak ada item atasan/bawahan dengan foto untuk Leffa VTON.');
   }
 
-  const names = items
-    .filter((i) => mapItemToLeffaType(i) && i.imageUrl)
-    .map((i) => i.name)
-    .slice(0, 3)
-    .join(', ');
+  const names = garments.map((g) => g.desc).slice(0, 3).join(', ');
   onProgress?.(
     `AI generatif Leffa (open-source): menyatukan ${names} ke tubuh secara fotorealistik...`,
   );
 
-  // Resolve relative /src asset URLs to absolute for the Node→Python proxy
   const toAbsoluteDataUrl = async (src: string): Promise<string> => {
     if (src.startsWith('data:')) return src;
     const res = await fetch(src);
@@ -1012,50 +1111,76 @@ async function runLeffaGenerativeTryOn(
     garments.map(async (g) => ({
       dataUrl: await toAbsoluteDataUrl(g.dataUrl),
       type: g.type,
+      desc: g.desc,
     })),
   );
 
   const baseUrl = getApiBaseUrl();
-  const body = JSON.stringify({
-    personDataUrl,
-    garments: resolvedGarments,
-    steps: 30,
-    seed: 42,
-    accelerate: true,
-  });
-  // Prefer LemariFit Express route; fall back to bare Python proxy (/tryon/multi)
-  let response = await fetch(`${baseUrl}/api/vton/tryon/multi`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body,
-  });
-  if (response.status === 404) {
-    response = await fetch(`${baseUrl}/tryon/multi`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body,
-    });
+
+  // 1) Optional private/online backend (PC GPU or hosted API)
+  if (baseUrl) {
+    try {
+      const body = JSON.stringify({
+        personDataUrl,
+        garments: resolvedGarments,
+        steps: 30,
+        seed: 42,
+        accelerate: true,
+      });
+      let response = await fetch(`${baseUrl}/api/vton/tryon/multi`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body,
+      });
+      if (response.status === 404) {
+        response = await fetch(`${baseUrl}/tryon/multi`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body,
+        });
+      }
+      const rawText = await response.text();
+      const looksHtml =
+        rawText.trim().startsWith('<!DOCTYPE') || rawText.trim().startsWith('<html');
+      if (!looksHtml) {
+        const payload = JSON.parse(rawText || '{}') as {
+          imageUrl?: string;
+          error?: string;
+          detail?: string;
+        };
+        if (response.ok && payload.imageUrl) {
+          if (top?.imageUrl && outer?.imageUrl && !onePiece) {
+            try {
+              onProgress?.(`AI generatif: melapisi ${outer.name} terbuka di atas kaos...`);
+              return await runQwenMirrors(
+                payload.imageUrl,
+                [outer.imageUrl],
+                `Keep Image 1 identity, pose, face, and lower body identical. Layer the ${outer.colorPalette} ${outer.subCategory} from Image 2 worn OPEN/UNZIPPED over the existing top so the inner shirt stays visible at the neckline.`,
+                6,
+                `Leffa+Qwen: layer ${outer.name}`,
+                onProgress,
+              );
+            } catch {
+              return payload.imageUrl;
+            }
+          }
+          return payload.imageUrl;
+        }
+      }
+    } catch {
+      // fall through to direct online Spaces
+    }
   }
 
-  const rawText = await response.text();
-  let payload: { imageUrl?: string; error?: string; detail?: string } = {};
-  try {
-    payload = JSON.parse(rawText || '{}') as typeof payload;
-  } catch {
-    throw new Error(
-      'Server VTON mengembalikan non-JSON (APK tanpa Server AI Lokal?). Isi URL PC GPU di Settings.',
-    );
-  }
-  if (!response.ok || !payload.imageUrl) {
-    throw new Error(payload.error || payload.detail || `Leffa VTON gagal (${response.status})`);
-  }
+  // 2) APK / standalone online mode — call open-source Spaces from the device
+  onProgress?.('Mode APK online: memanggil Leffa/IDM Spaces langsung...');
+  let result = await runOnlineClientVton(personDataUrl, resolvedGarments, onProgress);
 
-  // Optional second pass: open outerwear over generated inner tee via Qwen when both exist
   if (top?.imageUrl && outer?.imageUrl && !onePiece) {
     try {
       onProgress?.(`AI generatif: melapisi ${outer.name} terbuka di atas kaos...`);
-      return await runQwenMirrors(
-        payload.imageUrl,
+      result = await runQwenMirrors(
+        result,
         [outer.imageUrl],
         `Keep Image 1 identity, pose, face, and lower body identical. Layer the ${outer.colorPalette} ${outer.subCategory} from Image 2 worn OPEN/UNZIPPED over the existing top so the inner shirt stays visible at the neckline.`,
         6,
@@ -1063,11 +1188,11 @@ async function runLeffaGenerativeTryOn(
         onProgress,
       );
     } catch {
-      return payload.imageUrl;
+      // keep base result
     }
   }
 
-  return payload.imageUrl;
+  return result;
 }
 
 export async function renderHfGenerativeTryOn(
