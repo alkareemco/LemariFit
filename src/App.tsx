@@ -115,6 +115,11 @@ export default function App() {
     setTryOnSelection((prev) => ({ ...prev, profileId: profile.id }));
   };
 
+  const handleUpdateProfile = async (updated: BodyProfile) => {
+    await saveBodyProfile(updated);
+    setProfiles((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+  };
+
   const handleDeleteProfile = async (id: string) => {
     await removeBodyProfile(id);
     setProfiles((prev) => {
@@ -287,6 +292,7 @@ export default function App() {
                 profiles={profiles}
                 lookbook={lookbook}
                 onSaveProfile={handleSaveProfile}
+                onUpdateProfile={handleUpdateProfile}
                 onDeleteProfile={handleDeleteProfile}
                 onDeleteLookbook={handleDeleteLookbook}
                 onSelectForTryOn={handleSelectProfileForTryOn}

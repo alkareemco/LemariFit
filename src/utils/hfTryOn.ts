@@ -70,8 +70,8 @@ function describeGarmentSlot(item: WardrobeItem, hasInnerAndOuter: boolean): str
   }
   if (item.locker === 'outerwear') {
     return hasInnerAndOuter
-      ? `outerwear jacket: ${base}, layered OPEN/UNZIPPED over the inner shirt so the inner shirt color and neckline stay clearly visible`
-      : `outerwear jacket: ${base}, worn naturally over the shoulders and arms with realistic sleeve creases`;
+      ? `outerwear jacket: ${base}, worn clearly on the person's shoulders, chest, and arms layered OPEN/UNZIPPED over the inner shirt so both the jacket and inner shirt color/neckline stay clearly visible`
+      : `outerwear jacket: ${base}, worn clearly on the person's upper body covering the shoulders, torso, and arms naturally (replacing Image 1's outer top)`;
   }
   if (item.locker === 'modest' && item.isOnePiece) {
     return `full-length one-piece dress/gamis: ${base}, flowing naturally from shoulders to ankles`;
@@ -82,7 +82,7 @@ function describeGarmentSlot(item: WardrobeItem, hasInnerAndOuter: boolean): str
       : `top: ${base}, fitted naturally over the torso strictly replacing Image 1's shirt`;
   }
   if (item.locker === 'bottoms') {
-    return `bottoms: ${base}, worn naturally from waist to ankles`;
+    return `bottoms: ${base}, worn naturally on the legs from waist to ankles`;
   }
   if (item.locker === 'footwear') {
     return `footwear: ${base}, worn cleanly on both feet standing on the floor`;
@@ -95,6 +95,8 @@ export function isZeroGpuQuotaError(rawMessage: string): boolean {
   return (
     lower.includes('zerogpu quota') ||
     lower.includes('exceeded your zerogpu') ||
+    lower.includes('no gpu was available') ||
+    lower.includes('zerogpu queue') ||
     lower.includes('0s left') ||
     (lower.includes('429') && lower.includes('quota'))
   );
@@ -137,12 +139,12 @@ export function buildQwenOutfitPrompt(items: WardrobeItem[]): {
   });
 
   const prompt = [
-    'Photorealistic full-body fashion lookbook edit of Image 1.',
-    'Strictly maintain Image 1 exact wide full-body camera distance, head-to-toe framing, zoom level, aspect ratio, natural standing pose, facial identity, skin tone, body proportions, and original background and lighting — DO NOT crop, zoom in, or turn into a close-up portrait.',
+    'Photorealistic full-body fashion lookbook edit of the exact person in Image 1.',
+    'Strictly maintain Image 1 exact wide full-body camera distance, head-to-toe framing (full head, face, hair, torso, legs, and shoes completely visible), zoom level, aspect ratio, natural standing pose, facial identity, skin tone, body proportions, and original background and lighting — DO NOT crop, zoom in, or turn into a close-up portrait, and NEVER add black bars or letterbox borders.',
     clauses.length > 0
-      ? `Replace ONLY the selected worn items naturally: ${clauses.join('; ')}.`
+      ? `Dress the person in Image 1 with ALL of the following selected items simultaneously: ${clauses.join('; ')}.`
       : 'Keep the person styled cleanly in cohesive modern fashion.',
-    'Every garment must match the exact reference photo color, hue, print/pattern, fabric texture, and full-length silhouette without hallucinating white shirts or wrong colors.',
+    'Every garment must appear on the person in Image 1 matching its exact reference photo color, hue, print/pattern, fabric texture, and full-length silhouette without hallucinating white shirts or omitting the jacket/outerwear.',
   ].join(' ');
 
   return { photoItems, prompt };
@@ -429,6 +431,7 @@ async function callQwenAet256Host(
   prompt: string,
   steps: number = 4,
   timeoutMs: number = 48000,
+  loraAdapter: string = 'None',
 ): Promise<string> {
   if (garmentBlobs.length === 0) {
     throw new Error('Qwen Rapid AIO requires at least one reference garment.');
@@ -457,14 +460,14 @@ async function callQwenAet256Host(
         img2,
         extras,
         prompt,
-        'None',
+        loraAdapter,
         0,
         true,
         1,
         steps,
-        0,
-        false,
+        1,
         true,
+        false,
         false,
         32,
         0,
@@ -493,10 +496,20 @@ async function callQwenAet256Host(
   );
 }
 
-function snapDimTo32(val: number, fallback: number): number {
-  const safe = Number.isFinite(val) && val > 0 ? val : fallback;
-  const clamped = Math.max(512, Math.min(1024, safe));
-  return Math.round(clamped / 32) * 32;
+export function computeAspectPreservingSize(
+  width: number,
+  height: number,
+  targetArea: number = 786432,
+): { width: number; height: number } {
+  const safeW = Number.isFinite(width) && width > 0 ? width : 768;
+  const safeH = Number.isFinite(height) && height > 0 ? height : 1024;
+  const aspect = safeW / safeH;
+  const rawW = Math.sqrt(targetArea * aspect);
+  const rawH = Math.sqrt(targetArea / aspect);
+  const cap = 1216;
+  const clampScale = Math.min(1, cap / Math.max(rawW, rawH));
+  const snap32 = (v: number) => Math.max(512, Math.min(cap, Math.round(v / 32) * 32));
+  return { width: snap32(rawW * clampScale), height: snap32(rawH * clampScale) };
 }
 
 async function callQwenTurboLightningHost(
@@ -514,8 +527,10 @@ async function callQwenTurboLightningHost(
     ),
   ]);
 
-  const outW = snapDimTo32(targetSize.width, 768);
-  const outH = snapDimTo32(targetSize.height, 1024);
+  const { width: outW, height: outH } = computeAspectPreservingSize(
+    targetSize.width,
+    targetSize.height,
+  );
   const gallery = uploaded.map((fileData) => ({ image: fileData, caption: null }));
   const callRes = await fetch(`${QWEN_TURBO_HOST}/gradio_api/call/infer`, {
     method: 'POST',
@@ -997,12 +1012,13 @@ async function runQwenMirrors(
   stageLabel: string,
   onProgress?: (stage: string) => void,
 ): Promise<string> {
-  // Compact input dimensions cut ZeroGPU inference runtime & quota usage ~2x while preserving full-body framing
+  // Keep person aspect & clarity (~960px long edge) while compacting garments to 512px
   const [personInfo, ...garmentInfos] = await Promise.all([
-    srcToBlobWithSize(personDataUrl, 768),
+    srcToBlobWithSize(personDataUrl, 960),
     ...garmentUrls.map((u) => srcToBlobWithSize(u, 512, true)),
   ]);
   const garmentBlobs = garmentInfos.map((g) => g.blob);
+  const outDims = computeAspectPreservingSize(personInfo.width, personInfo.height);
 
   let lastError: Error = new Error('Qwen-Image-Edit ZeroGPU queue busy.');
 
@@ -1022,7 +1038,7 @@ async function runQwenMirrors(
             prompt,
             steps,
             48000,
-            { width: personInfo.width, height: personInfo.height },
+            outDims,
           ),
       });
       if (garmentBlobs.length === 1) {
@@ -1045,7 +1061,7 @@ async function runQwenMirrors(
             prompt,
             steps,
             48000,
-            { width: personInfo.width, height: personInfo.height },
+            outDims,
           ),
       });
       attempts.push({
@@ -1082,6 +1098,8 @@ async function runQwenMirrors(
       personDataUrl: personB64,
       garmentDataUrls: garmentB64s,
       prompt,
+      targetWidth: outDims.width,
+      targetHeight: outDims.height,
     });
   } catch {
     throw lastError;
@@ -1174,4 +1192,68 @@ export async function renderHfGenerativeTryOn(
     imageUrl: fallbackUrl,
     notice: null,
   };
+}
+
+/**
+ * Optional 1-tap cloud AI pose + studio harmonizer using Qwen AnyPose against Alya's demo photo.
+ * Keeps Image 1's face, skin tone, and outfit while matching Alya's upright full-body pose and studio.
+ */
+export async function harmonizeAvatarPoseWithCloudAi(
+  personDataUrl: string,
+  referencePoseUrl: string = '/src/assets/images/demo_avatar_model_1795864702523.jpg',
+  onProgress?: (stage: string) => void,
+): Promise<string> {
+  onProgress?.('Menyiapkan foto avatar & referensi pose Alya...');
+  const [personInfo, refInfo] = await Promise.all([
+    srcToBlobWithSize(personDataUrl, 960),
+    srcToBlobWithSize(referencePoseUrl, 768),
+  ]);
+
+  const prompt = [
+    'Studio full-body lookbook edit preserving the exact person in Image 1.',
+    'Keep Image 1 exact facial identity, expression, skin tone, hair or hijab, complete outfit (shirt, jacket, bottoms, shoes), and natural body build unchanged.',
+    'Transfer ONLY the clean upright front-facing standing pose (arms relaxed naturally by the sides), wide full head-to-toe 3:4 framing, soft gallery studio lighting, seamless warm cream paper wall, and light oak studio floor from Image 2.',
+    'DO NOT copy Image 2 clothing or face — strictly keep Image 1 person and clothes, with zero cropping and NO black bars.',
+  ].join(' ');
+
+  let lastErr: Error = new Error('Pose AI Cloud sedang sibuk.');
+  if (!isClientZeroGpuOnCooldown()) {
+    try {
+      onProgress?.('Menyamakan pose berdiri & studio via Qwen AnyPose...');
+      return await callQwenAet256Host(personInfo.blob, [refInfo.blob], prompt, 4, 52000, 'AnyPose');
+    } catch (err) {
+      lastErr = err instanceof Error ? err : new Error(String(err));
+      if (isZeroGpuQuotaError(lastErr.message)) {
+        markClientZeroGpuQuotaHit();
+      }
+    }
+  } else {
+    lastErr = new Error('You have exceeded your ZeroGPU quota on this device IP.');
+  }
+
+  try {
+    onProgress?.('Mengalihkan Pose AI ke Server Cloud Relay...');
+    const [personB64, refB64] = await Promise.all([
+      blobToDataUrl(personInfo.blob),
+      blobToDataUrl(refInfo.blob),
+    ]);
+    return await callServerHfRelay({
+      mode: 'qwen-full',
+      personDataUrl: personB64,
+      garmentDataUrls: [refB64],
+      prompt,
+      loraAdapter: 'AnyPose',
+      targetWidth: 720,
+      targetHeight: 960,
+    });
+  } catch {
+    if (isZeroGpuQuotaError(lastErr.message)) {
+      throw new Error(
+        'Kuota Pose AI Cloud sedang habis — foto Avatar tetap rapi memakai Standar Studio Lokal (Alya).',
+      );
+    }
+    throw new Error(
+      `Pose AI Cloud belum merespons (${unwrapJsonErrorString(lastErr.message) || 'antrean penuh'}) — memakai Standar Studio Lokal (Alya).`,
+    );
+  }
 }

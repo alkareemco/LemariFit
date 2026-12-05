@@ -103,7 +103,6 @@ export function computeRmbgCropBounds(
 
 let cachedSessionPromise: Promise<ort.InferenceSession> | null = null;
 let inferenceQueue: Promise<unknown> = Promise.resolve();
-const cutoutCache = new Map<string, HTMLCanvasElement>();
 
 function runSerialized<T>(task: () => Promise<T>): Promise<T> {
   const run = inferenceQueue.then(task, task);
@@ -138,25 +137,33 @@ async function getRmbgSession(): Promise<ort.InferenceSession> {
   return cachedSessionPromise;
 }
 
-/**
- * Runs local U2-Net Portable (4.4MB, 320x320) neural background removal via ONNX Runtime Web.
- * ~5x faster than RMBG-1.4 and serialized for single-threaded WASM safety + instant repeat cache.
- */
-export async function segmentGarmentWithRmbg(
+export interface RmbgSubjectCutout {
+  canvas: HTMLCanvasElement;
+  bounds: RmbgMaskBounds;
+  sourceWidth: number;
+  sourceHeight: number;
+}
+
+const garmentCutoutCache = new Map<string, HTMLCanvasElement>();
+const subjectCutoutCache = new Map<string, RmbgSubjectCutout>();
+
+function cacheCutoutEntry<V>(cache: Map<string, V>, key: string, value: V) {
+  if (!key) return;
+  if (cache.size >= 24) {
+    const oldestKey = cache.keys().next().value;
+    if (oldestKey) cache.delete(oldestKey);
+  }
+  cache.set(key, value);
+}
+
+async function runU2NetCutout(
   img: HTMLImageElement,
-): Promise<HTMLCanvasElement | null> {
+  maxDim: number,
+  featherPx: number,
+): Promise<RmbgSubjectCutout | null> {
   if (typeof document === 'undefined') return null;
 
-  const cacheKey = img.currentSrc || img.src || '';
-  if (cacheKey && cutoutCache.has(cacheKey)) {
-    return cutoutCache.get(cacheKey)!;
-  }
-
   return runSerialized(async () => {
-    if (cacheKey && cutoutCache.has(cacheKey)) {
-      return cutoutCache.get(cacheKey)!;
-    }
-
     try {
       const session = await getRmbgSession();
 
@@ -185,7 +192,7 @@ export async function segmentGarmentWithRmbg(
         return null;
       }
 
-      // 2. Normalize 320x320 alpha map & scale smoothly onto garment image
+      // 2. Normalize 320x320 alpha map & scale smoothly onto target image
       const maskAlpha = normalizeRmbgAlpha(outputTensor.data);
       const maskCanvas = document.createElement('canvas');
       maskCanvas.width = U2NETP_INPUT_SIZE;
@@ -201,8 +208,7 @@ export async function segmentGarmentWithRmbg(
       }
       mCtx.putImageData(maskImgData, 0, 0);
 
-      // 3. Apply neural alpha mask to resized garment image (max 560px)
-      const maxDim = 560;
+      // 3. Apply neural alpha mask to resized source image
       const scale = Math.min(1, maxDim / Math.max(1, img.width, img.height));
       const outW = Math.max(1, Math.round(img.width * scale));
       const outH = Math.max(1, Math.round(img.height * scale));
@@ -215,7 +221,19 @@ export async function segmentGarmentWithRmbg(
 
       oCtx.drawImage(img, 0, 0, outW, outH);
       oCtx.globalCompositeOperation = 'destination-in';
+      if (featherPx > 0) {
+        try {
+          oCtx.filter = `blur(${featherPx}px)`;
+        } catch {
+          // Ignore unsupported filter on legacy WebView
+        }
+      }
       oCtx.drawImage(maskCanvas, 0, 0, outW, outH);
+      try {
+        oCtx.filter = 'none';
+      } catch {
+        // Ignore unsupported filter reset
+      }
       oCtx.globalCompositeOperation = 'source-over';
 
       const outRgba = oCtx.getImageData(0, 0, outW, outH).data;
@@ -225,7 +243,7 @@ export async function segmentGarmentWithRmbg(
       }
 
       const bounds = computeRmbgCropBounds(outAlpha, outW, outH);
-      if (bounds.foregroundRatio < 0.04 || bounds.foregroundRatio > 0.96) {
+      if (bounds.foregroundRatio < 0.03 || bounds.foregroundRatio > 0.96) {
         return null;
       }
 
@@ -250,17 +268,60 @@ export async function segmentGarmentWithRmbg(
           })()
         : masked;
 
-      if (cacheKey) {
-        if (cutoutCache.size >= 24) {
-          const oldestKey = cutoutCache.keys().next().value;
-          if (oldestKey) cutoutCache.delete(oldestKey);
-        }
-        cutoutCache.set(cacheKey, finalCanvas);
-      }
-
-      return finalCanvas;
+      return {
+        canvas: finalCanvas,
+        bounds,
+        sourceWidth: outW,
+        sourceHeight: outH,
+      };
     } catch {
       return null;
     }
   });
+}
+
+/**
+ * Runs local U2-Net Portable (4.4MB, 320x320) neural background removal via ONNX Runtime Web
+ * for garment cutouts (560px max dim).
+ */
+export async function segmentGarmentWithRmbg(
+  img: HTMLImageElement,
+): Promise<HTMLCanvasElement | null> {
+  if (typeof document === 'undefined') return null;
+
+  const cacheKey = img.currentSrc || img.src || '';
+  if (cacheKey && garmentCutoutCache.has(cacheKey)) {
+    return garmentCutoutCache.get(cacheKey)!;
+  }
+
+  const cutout = await runU2NetCutout(img, 560, 0);
+  if (!cutout || cutout.bounds.foregroundRatio < 0.04) {
+    return null;
+  }
+
+  cacheCutoutEntry(garmentCutoutCache, cacheKey, cutout.canvas);
+  return cutout.canvas;
+}
+
+/**
+ * Runs local U2-Net Portable neural background removal at portrait resolution (up to 960px)
+ * with light 0.75px alpha feathering for clean studio avatar compositing.
+ */
+export async function segmentSubjectWithRmbg(
+  img: HTMLImageElement,
+  maxDim: number = 960,
+): Promise<RmbgSubjectCutout | null> {
+  if (typeof document === 'undefined') return null;
+
+  const baseKey = img.currentSrc || img.src || '';
+  const cacheKey = baseKey ? `${baseKey}::${maxDim}` : '';
+  if (cacheKey && subjectCutoutCache.has(cacheKey)) {
+    return subjectCutoutCache.get(cacheKey)!;
+  }
+
+  const cutout = await runU2NetCutout(img, maxDim, 0.75);
+  if (!cutout) return null;
+
+  cacheCutoutEntry(subjectCutoutCache, cacheKey, cutout);
+  return cutout;
 }

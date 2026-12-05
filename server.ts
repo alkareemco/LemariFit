@@ -326,6 +326,9 @@ async function startServer() {
         prompt = '',
         category = 'Upper-body',
         garmentDesc = 'garment',
+        loraAdapter = 'None',
+        targetWidth,
+        targetHeight,
       } = req.body as {
         mode?: 'single' | 'qwen-full';
         personDataUrl?: string;
@@ -334,6 +337,9 @@ async function startServer() {
         prompt?: string;
         category?: 'Upper-body' | 'Lower-body' | 'Dress';
         garmentDesc?: string;
+        loraAdapter?: string;
+        targetWidth?: number;
+        targetHeight?: number;
       };
 
       const pParsed = parseDataUrl(personDataUrl);
@@ -450,7 +456,7 @@ async function startServer() {
               method: 'POST',
               headers: { 'Content-Type': 'application/json', ...hfHeaders },
               body: JSON.stringify({
-                data: [files[0], files[1], extras, prompt, 'None', 0, true, 1, 4, 0, false, true, false, 32, 0, 'qwen', false, true, 0.35],
+                data: [files[0], files[1], extras, prompt, loraAdapter || 'None', 0, true, 1, 4, 1, true, false, false, 32, 0, 'qwen', false, true, 0.35],
               }),
             });
             if (!callRes.ok) throw new Error(`Qwen Rapid AIO failed (${callRes.status})`);
@@ -472,10 +478,16 @@ async function startServer() {
               ),
             ]);
             const gallery = files.map((f) => ({ image: f, caption: null }));
+            const snapDim = (val: unknown, fb: number) =>
+              typeof val === 'number' && Number.isFinite(val)
+                ? Math.max(512, Math.min(1088, Math.round(val / 32) * 32))
+                : fb;
+            const outW = snapDim(targetWidth, 768);
+            const outH = snapDim(targetHeight, 1024);
             const callRes = await fetch(`${host}/gradio_api/call/infer`, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json', ...hfHeaders },
-              body: JSON.stringify({ data: [gallery, prompt, 0, true, 1, 4, 768, 576, false, 1] }),
+              body: JSON.stringify({ data: [gallery, prompt, 0, true, 1, 4, outH, outW, false, 1] }),
             });
             if (!callRes.ok) throw new Error(`Qwen Turbo failed (${callRes.status})`);
             const { event_id } = (await callRes.json()) as { event_id?: string };

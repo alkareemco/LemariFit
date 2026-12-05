@@ -1247,38 +1247,42 @@ export interface LocalTryOnRenderResult {
   poseDetected: boolean;
 }
 
-export async function detectPoseLayoutFromDataUrl(
-  src: string,
-): Promise<{ width: number; height: number; layout: BodyAnchorLayout | null }> {
+function prepareFullBodyCanvas(
+  img: HTMLImageElement,
+): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D; width: number; height: number } | null {
+  const imgRatio = img.width / Math.max(1, img.height);
   const targetW = 720;
-  const targetH = 960;
-  const img = await loadImage(src);
-  if (!img || typeof document === 'undefined') {
-    return { width: targetW, height: targetH, layout: null };
-  }
-
+  const targetH = Math.max(720, Math.min(1280, Math.round(targetW / Math.max(0.45, imgRatio))));
   const canvas = document.createElement('canvas');
   canvas.width = targetW;
   canvas.height = targetH;
   const ctx = canvas.getContext('2d');
-  if (!ctx) return { width: targetW, height: targetH, layout: null };
+  if (!ctx) return null;
 
-  const imgRatio = img.width / Math.max(1, img.height);
-  const boxRatio = targetW / targetH;
-  let drawW = targetW;
-  let drawH = targetH;
-  let drawX = 0;
-  let drawY = 0;
-  if (imgRatio > boxRatio) {
-    drawH = targetH;
-    drawW = targetH * imgRatio;
-    drawX = -(drawW - targetW) / 2;
-  } else {
-    drawW = targetW;
-    drawH = targetW / Math.max(0.01, imgRatio);
-    drawY = -(drawH - targetH) / 4;
-  }
+  ctx.fillStyle = '#F5F5F5';
+  ctx.fillRect(0, 0, targetW, targetH);
+
+  const scale = Math.min(targetW / Math.max(1, img.width), targetH / Math.max(1, img.height));
+  const drawW = Math.max(1, Math.round(img.width * scale));
+  const drawH = Math.max(1, Math.round(img.height * scale));
+  const drawX = Math.round((targetW - drawW) / 2);
+  const drawY = Math.round((targetH - drawH) / 2);
   ctx.drawImage(img, drawX, drawY, drawW, drawH);
+
+  return { canvas, ctx, width: targetW, height: targetH };
+}
+
+export async function detectPoseLayoutFromDataUrl(
+  src: string,
+): Promise<{ width: number; height: number; layout: BodyAnchorLayout | null }> {
+  const img = await loadImage(src);
+  if (!img || typeof document === 'undefined') {
+    return { width: 720, height: 960, layout: null };
+  }
+
+  const prepared = prepareFullBodyCanvas(img);
+  if (!prepared) return { width: 720, height: 960, layout: null };
+  const { canvas, width: targetW, height: targetH } = prepared;
 
   try {
     const landmarker = await getPoseLandmarker();
@@ -1364,33 +1368,11 @@ export async function renderLocalPoseTryOn(
     return { imageUrl: null, poseDetected: false };
   }
 
-  const targetW = 720;
-  const targetH = 960;
-  const baseCanvas = document.createElement('canvas');
-  baseCanvas.width = targetW;
-  baseCanvas.height = targetH;
-  const baseCtx = baseCanvas.getContext('2d');
-  if (!baseCtx) {
+  const prepared = prepareFullBodyCanvas(profileImg);
+  if (!prepared) {
     return { imageUrl: null, poseDetected: false };
   }
-
-  const imgRatio = profileImg.width / Math.max(1, profileImg.height);
-  const boxRatio = targetW / targetH;
-  let drawW = targetW;
-  let drawH = targetH;
-  let drawX = 0;
-  let drawY = 0;
-
-  if (imgRatio > boxRatio) {
-    drawH = targetH;
-    drawW = targetH * imgRatio;
-    drawX = -(drawW - targetW) / 2;
-  } else {
-    drawW = targetW;
-    drawH = targetW / Math.max(0.01, imgRatio);
-    drawY = -(drawH - targetH) / 4;
-  }
-  baseCtx.drawImage(profileImg, drawX, drawY, drawW, drawH);
+  const { canvas: baseCanvas, ctx: baseCtx, width: targetW, height: targetH } = prepared;
 
   let layout: BodyAnchorLayout | null = null;
   let legMaskCanvas: HTMLCanvasElement | null = null;

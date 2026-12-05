@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   buildHfTryOnPlan,
   buildQwenOutfitPrompt,
+  computeAspectPreservingSize,
   extractGradioSseError,
   extractGradioSseOutputUrl,
   formatFriendlyHfError,
@@ -84,6 +85,7 @@ test('buildQwenOutfitPrompt preserves inner tee alongside open outerwear and inc
   assert.ok(prompt.includes('bag'));
   assert.ok(prompt.includes('head-to-toe framing'));
   assert.ok(prompt.includes('DO NOT crop, zoom in, or turn into a close-up portrait'));
+  assert.ok(prompt.includes('NEVER add black bars'));
   assert.ok(prompt.includes('original background'));
   assert.equal(prompt.includes('studio background'), false);
   assert.ok(prompt.includes('without hallucinating white shirts'));
@@ -143,6 +145,18 @@ test('extractGradioSseError unwraps JSON errors and formatFriendlyHfError produc
   assert.ok(friendly.includes('ZeroGPU'));
   assert.ok(friendly.includes('Unlimited'));
   assert.equal(isZeroGpuQuotaError(extracted ?? ''), true);
+  assert.equal(isZeroGpuQuotaError('No GPU was available after 60s'), true);
   assert.equal(isZeroGpuQuotaError('Temporary 503 queue busy'), false);
+});
+
+test('computeAspectPreservingSize preserves portrait 9:16 and 3:4 ratios on 32px lattice', () => {
+  const tall = computeAspectPreservingSize(432, 768);
+  assert.ok(tall.height > tall.width);
+  assert.equal(tall.width % 32, 0);
+  assert.equal(tall.height % 32, 0);
+  assert.ok(Math.abs(tall.width / tall.height - 9 / 16) < 0.05);
+
+  const portrait = computeAspectPreservingSize(768, 1024);
+  assert.deepEqual(portrait, { width: 768, height: 1024 });
 });
 
