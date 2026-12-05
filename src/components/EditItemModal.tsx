@@ -123,7 +123,7 @@ export function EditItemModal({ item, onClose, onSave, onDelete }: EditItemModal
               required
               value={name}
               onChange={(e) => setName(e.target.value)}
-              className="mt-1.5 min-h-[44px] w-full rounded-xl border border-gray-200 px-3.5 text-sm text-gray-900 focus:border-[#7C3AED] focus:outline-none"
+              className="mt-1.5 min-h-[44px] w-full rounded-xl border border-gray-200 px-3.5 text-sm text-gray-900 focus:border-[#3F6212] focus:outline-none"
             />
           </div>
 
@@ -136,7 +136,7 @@ export function EditItemModal({ item, onClose, onSave, onDelete }: EditItemModal
                 id="edit-locker"
                 value={locker}
                 onChange={(e) => handleLockerSwitch(e.target.value as LockerCategory)}
-                className="mt-1.5 min-h-[44px] w-full rounded-xl border border-gray-200 px-3 text-sm text-gray-900 focus:border-[#7C3AED] focus:outline-none"
+                className="mt-1.5 min-h-[44px] w-full rounded-xl border border-gray-200 px-3 text-sm text-gray-900 focus:border-[#3F6212] focus:outline-none"
               >
                 {LOCKERS.map((l) => (
                   <option key={l.id} value={l.id}>
@@ -154,7 +154,7 @@ export function EditItemModal({ item, onClose, onSave, onDelete }: EditItemModal
                 <button
                   type="button"
                   onClick={() => setCustomMode((p) => !p)}
-                  className="text-[11px] font-semibold text-[#7C3AED] hover:underline"
+                  className="text-[11px] font-semibold text-[#3F6212] hover:underline"
                 >
                   {customMode ? 'Use presets' : 'Custom category'}
                 </button>
@@ -166,14 +166,14 @@ export function EditItemModal({ item, onClose, onSave, onDelete }: EditItemModal
                   value={subCategory}
                   onChange={(e) => setSubCategory(e.target.value)}
                   placeholder="Enter custom category"
-                  className="mt-1.5 min-h-[44px] w-full rounded-xl border border-gray-200 px-3.5 text-sm text-gray-900 focus:border-[#7C3AED] focus:outline-none"
+                  className="mt-1.5 min-h-[44px] w-full rounded-xl border border-gray-200 px-3.5 text-sm text-gray-900 focus:border-[#3F6212] focus:outline-none"
                 />
               ) : (
                 <select
                   id="edit-sub"
                   value={subCategory}
                   onChange={(e) => setSubCategory(e.target.value)}
-                  className="mt-1.5 min-h-[44px] w-full rounded-xl border border-gray-200 px-3 text-sm text-gray-900 focus:border-[#7C3AED] focus:outline-none"
+                  className="mt-1.5 min-h-[44px] w-full rounded-xl border border-gray-200 px-3 text-sm text-gray-900 focus:border-[#3F6212] focus:outline-none"
                 >
                   {subOptions.map((s) => (
                     <option key={s} value={s}>
@@ -201,7 +201,7 @@ export function EditItemModal({ item, onClose, onSave, onDelete }: EditItemModal
                   type="text"
                   value={colorPalette}
                   onChange={(e) => setColorPalette(e.target.value)}
-                  className="min-h-[44px] flex-1 rounded-xl border border-gray-200 px-3 text-sm text-gray-900 focus:border-[#7C3AED] focus:outline-none"
+                  className="min-h-[44px] flex-1 rounded-xl border border-gray-200 px-3 text-sm text-gray-900 focus:border-[#3F6212] focus:outline-none"
                 />
               </div>
             </div>
@@ -216,7 +216,7 @@ export function EditItemModal({ item, onClose, onSave, onDelete }: EditItemModal
                 type="text"
                 value={materialPattern}
                 onChange={(e) => setMaterialPattern(e.target.value)}
-                className="mt-1.5 min-h-[44px] w-full rounded-xl border border-gray-200 px-3.5 text-sm text-gray-900 focus:border-[#7C3AED] focus:outline-none"
+                className="mt-1.5 min-h-[44px] w-full rounded-xl border border-gray-200 px-3.5 text-sm text-gray-900 focus:border-[#3F6212] focus:outline-none"
               />
               <datalist id="edit-material-list">
                 {MATERIAL_PATTERN_TAGS.map((m) => (
@@ -233,7 +233,7 @@ export function EditItemModal({ item, onClose, onSave, onDelete }: EditItemModal
                 id="edit-warmth"
                 value={warmthLevel}
                 onChange={(e) => setWarmthLevel(e.target.value as WarmthLevel)}
-                className="mt-1.5 min-h-[44px] w-full rounded-xl border border-gray-200 px-3 text-sm text-gray-900 focus:border-[#7C3AED] focus:outline-none"
+                className="mt-1.5 min-h-[44px] w-full rounded-xl border border-gray-200 px-3 text-sm text-gray-900 focus:border-[#3F6212] focus:outline-none"
               >
                 <option value="light">Light / Breathable</option>
                 <option value="medium">Medium / All-Day</option>
@@ -251,7 +251,7 @@ export function EditItemModal({ item, onClose, onSave, onDelete }: EditItemModal
                 value={customLabel}
                 onChange={(e) => setCustomLabel(e.target.value)}
                 placeholder="Optional custom tag"
-                className="mt-1.5 min-h-[44px] w-full rounded-xl border border-gray-200 px-3.5 text-sm text-gray-900 focus:border-[#7C3AED] focus:outline-none"
+                className="mt-1.5 min-h-[44px] w-full rounded-xl border border-gray-200 px-3.5 text-sm text-gray-900 focus:border-[#3F6212] focus:outline-none"
               />
             </div>
           </div>
@@ -301,7 +301,7 @@ export function EditItemModal({ item, onClose, onSave, onDelete }: EditItemModal
               <button
                 type="submit"
                 disabled={isBusy}
-                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-[#7C3AED] px-5 py-2 text-sm font-semibold text-white hover:bg-[#6D28D9]"
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-gray-900 px-5 py-2 text-sm font-semibold text-white hover:bg-gray-800"
               >
                 <Check className="h-4 w-4" />
                 <span>Save Changes</span>

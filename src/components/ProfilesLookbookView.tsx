@@ -125,7 +125,7 @@ export function ProfilesLookbookView({
           <button
             type="button"
             onClick={() => setShowAddForm((prev) => !prev)}
-            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-[#7C3AED] px-4 py-2 text-xs font-semibold text-white transition-transform hover:bg-[#6D28D9] active:scale-95 whitespace-nowrap shrink-0"
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-gray-900 px-4 py-2 text-xs font-semibold text-white transition-transform hover:bg-gray-800 active:scale-95 whitespace-nowrap shrink-0"
           >
             {showAddForm ? <X className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
             <span>{showAddForm ? 'Close Form' : 'Add Person'}</span>
@@ -234,7 +234,7 @@ export function ProfilesLookbookView({
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                     placeholder="e.g., Me, Adek, Bestie..."
-                    className="mt-1.5 min-h-[44px] w-full rounded-xl border border-gray-200 px-3.5 text-sm text-gray-900 focus:border-[#7C3AED] focus:outline-none"
+                    className="mt-1.5 min-h-[44px] w-full rounded-xl border border-gray-200 px-3.5 text-sm text-gray-900 focus:border-[#3F6212] focus:outline-none"
                   />
                 </div>
 
@@ -246,7 +246,7 @@ export function ProfilesLookbookView({
                     id="profile-undertone"
                     value={skinUndertone}
                     onChange={(e) => setSkinUndertone(e.target.value)}
-                    className="mt-1.5 min-h-[44px] w-full rounded-xl border border-gray-200 px-3 text-sm text-gray-900 focus:border-[#7C3AED] focus:outline-none"
+                    className="mt-1.5 min-h-[44px] w-full rounded-xl border border-gray-200 px-3 text-sm text-gray-900 focus:border-[#3F6212] focus:outline-none"
                   >
                     {SKIN_UNDERTONES.map((tone) => (
                       <option key={tone} value={tone}>
@@ -266,7 +266,7 @@ export function ProfilesLookbookView({
                     value={stylePreference}
                     onChange={(e) => setStylePreference(e.target.value)}
                     placeholder="e.g., Modest Gorpcore, Coquette, Blokecore"
-                    className="mt-1.5 min-h-[44px] w-full rounded-xl border border-gray-200 px-3.5 text-sm text-gray-900 focus:border-[#7C3AED] focus:outline-none"
+                    className="mt-1.5 min-h-[44px] w-full rounded-xl border border-gray-200 px-3.5 text-sm text-gray-900 focus:border-[#3F6212] focus:outline-none"
                   />
                 </div>
 
@@ -280,7 +280,7 @@ export function ProfilesLookbookView({
                     value={notes}
                     onChange={(e) => setNotes(e.target.value)}
                     placeholder="e.g., Petite height, prefers cropped outers"
-                    className="mt-1.5 min-h-[44px] w-full rounded-xl border border-gray-200 px-3.5 text-sm text-gray-900 focus:border-[#7C3AED] focus:outline-none"
+                    className="mt-1.5 min-h-[44px] w-full rounded-xl border border-gray-200 px-3.5 text-sm text-gray-900 focus:border-[#3F6212] focus:outline-none"
                   />
                 </div>
 

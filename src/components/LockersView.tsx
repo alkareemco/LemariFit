@@ -78,7 +78,7 @@ export function LockersView({ items, onOpenScan, onEditItem }: LockersViewProps)
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search pieces, fabrics (corduroy, crinkle), or vibes (gorpcore, skena)..."
             aria-label="Search wardrobe lockers"
-            className="min-h-[44px] w-full rounded-xl border border-gray-200 bg-[#FAFAFA] pl-10 pr-10 text-sm text-gray-900 placeholder:text-gray-400 focus:border-[#7C3AED] focus:bg-white focus:outline-none"
+            className="min-h-[44px] w-full rounded-xl border border-gray-200 bg-[#FAFAFA] pl-10 pr-10 text-sm text-gray-900 placeholder:text-gray-400 focus:border-[#3F6212] focus:bg-white focus:outline-none"
           />
           {searchQuery && (
             <button
@@ -136,7 +136,7 @@ export function LockersView({ items, onOpenScan, onEditItem }: LockersViewProps)
             onClick={() => setAestheticFilter('all')}
             className={`min-h-[36px] rounded-lg border px-3 py-1 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
               aestheticFilter === 'all'
-                ? 'border-[#7C3AED] bg-[#7C3AED]/10 text-[#7C3AED]'
+                ? 'border-[#3F6212] bg-[#BEF264]/20 text-[#3F6212]'
                 : 'border-gray-200 bg-white text-gray-600 hover:bg-gray-50'
             }`}
           >
@@ -149,7 +149,7 @@ export function LockersView({ items, onOpenScan, onEditItem }: LockersViewProps)
               onClick={() => setAestheticFilter(tag)}
               className={`min-h-[36px] rounded-lg border px-3 py-1 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
                 aestheticFilter === tag
-                  ? 'border-[#7C3AED] bg-[#7C3AED]/10 text-[#7C3AED]'
+                  ? 'border-[#3F6212] bg-[#BEF264]/20 text-[#3F6212]'
                   : 'border-gray-200 bg-white text-gray-600 hover:bg-gray-50'
               }`}
             >
@@ -262,7 +262,7 @@ export function LockersView({ items, onOpenScan, onEditItem }: LockersViewProps)
             <button
               type="button"
               onClick={onOpenScan}
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[#7C3AED] px-4 py-2 text-xs font-semibold text-white hover:bg-[#6D28D9]"
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-gray-900 px-4 py-2 text-xs font-semibold text-white hover:bg-gray-800"
             >
               <Camera className="h-4 w-4" />
               <span>Scan Piece</span>

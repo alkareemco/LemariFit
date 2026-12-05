@@ -1,10 +1,15 @@
 import type { BodyProfile, TryOnCritique, WardrobeItem } from '../types/wardrobe';
 import { downscaleDataUrl, splitDataUrl } from './imageUtils';
 import { renderHfGenerativeTryOn } from './hfTryOn';
+import { scanGarmentLocally, type LocalScanResult } from './localGarmentScan';
+import { buildLocalStylingCritique } from './localStylist';
 import { renderLocalPoseTryOn } from './localBodyTryOn';
 import { renderStudioTryOnComposite } from './studioComposite';
 
-export type TryOnVisualMode = 'hf-diffusion' | 'local-pose' | 'studio-board';
+/** Default: on-device neural try-on — free & unlimited. Cloud modes are optional boosts. */
+export type TryOnVisualMode = 'local-pose' | 'studio-board' | 'hf-diffusion';
+
+export const DEFAULT_TRY_ON_MODE: TryOnVisualMode = 'local-pose';
 
 export interface ScanApiResult {
   item_name?: string;
@@ -15,6 +20,7 @@ export interface ScanApiResult {
   pattern_material?: string;
   aesthetic_vibe?: string[];
   warmth_level?: string;
+  source?: 'gemini' | 'local';
 }
 
 export interface TryOnApiResult {
@@ -377,7 +383,7 @@ async function tryOnViaDirectGeminiRest(
   items: WardrobeItem[],
   options: TryOnRequestOptions = {},
 ): Promise<TryOnApiResult> {
-  const { onProgress, onCritiqueReady, visualMode = 'hf-diffusion' } = options;
+  const { onProgress, onCritiqueReady, visualMode = DEFAULT_TRY_ON_MODE } = options;
   onProgress?.('Step 1/2: Analyzing outfit & skin-tone harmony...');
 
   const [profileInline, ...itemInlines] = await Promise.all([
@@ -474,49 +480,47 @@ export async function requestGarmentScan(
   imageBase64: string,
   mimeType: string,
 ): Promise<ScanApiResult> {
-  const baseUrl = getApiBaseUrl();
-  const response = await fetchWithTimeout(
-    `${baseUrl}/api/gemini/scan`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ imageBase64, mimeType }),
-    },
-    25000,
-  );
-
-  const parsed = await parseJsonSafely<ScanApiResult>(response);
-  if (parsed.data) {
-    return parsed.data;
-  }
-
-  if (parsed.isHtmlFallback) {
-    const buildKey = getBuildTimeGeminiKey();
-    if (buildKey) {
-      return scanViaDirectGeminiRest(buildKey, imageBase64, mimeType);
-    }
-    throw new Error(
-      'Standalone APK needs GEMINI_API_KEY (or VITE_API_BASE_URL) in GitHub Repository Secrets before building.',
-    );
-  }
-
-  throw new Error(parsed.errorMessage || 'Auto-classification unavailable right now.');
-}
-
-function buildOfflineStylingCritique(
-  profile: BodyProfile,
-  items: WardrobeItem[],
-): TryOnCritique {
-  const palettes = items.map((i) => i.colorPalette).filter(Boolean).slice(0, 3).join(', ');
-  const styles = Array.from(new Set(items.flatMap((i) => i.aesthetics))).slice(0, 3).join(' & ');
-  const summaryNames = items.map((i) => i.name).slice(0, 3).join(' + ');
-
-  return {
-    matchScore: 87,
-    skinToneHarmony: `Kombinasi warna ${palettes || 'netral lembut'} selaras dengan ${profile.skinUndertone} undertone milik ${profile.name} sehingga wajah terlihat lebih cerah dan seimbang.`,
-    stylistAdvice: `Vibe ${styles || profile.stylePreference} dari paduan ${summaryNames} ini udah solid banget—siluetnya proporsional dan rapi buat daily look maupun hangout.`,
-    colorNotes: palettes || 'Balanced studio palette',
+  const localFallback = async (): Promise<ScanApiResult> => {
+    const local: LocalScanResult = await scanGarmentLocally(imageBase64, mimeType);
+    return { ...local, source: 'local' };
   };
+
+  const baseUrl = getApiBaseUrl();
+
+  try {
+    const response = await fetchWithTimeout(
+      `${baseUrl}/api/gemini/scan`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ imageBase64, mimeType }),
+      },
+      12000,
+    );
+
+    const parsed = await parseJsonSafely<ScanApiResult>(response);
+    if (parsed.data) {
+      return { ...parsed.data, source: 'gemini' };
+    }
+
+    if (parsed.isHtmlFallback) {
+      const buildKey = getBuildTimeGeminiKey();
+      if (buildKey) {
+        try {
+          const direct = await scanViaDirectGeminiRest(buildKey, imageBase64, mimeType);
+          return { ...direct, source: 'gemini' };
+        } catch {
+          return localFallback();
+        }
+      }
+      return localFallback();
+    }
+
+    // Cloud failed / quota — keep scanning usable forever via local AI
+    return localFallback();
+  } catch {
+    return localFallback();
+  }
 }
 
 export async function requestVirtualTryOn(
@@ -524,15 +528,18 @@ export async function requestVirtualTryOn(
   items: WardrobeItem[],
   options: TryOnRequestOptions = {},
 ): Promise<TryOnApiResult> {
-  const { onProgress, onCritiqueReady, visualMode = 'hf-diffusion' } = options;
+  const { onProgress, onCritiqueReady, visualMode = DEFAULT_TRY_ON_MODE } = options;
   const itemSummary = items.map((i) => i.name).slice(0, 3).join(', ');
-  onProgress?.(`Menganalisis harmoni warna & memadukan ${itemSummary}...`);
+  onProgress?.(`Analisis lokal gratis · memadukan ${itemSummary}...`);
   const baseUrl = getApiBaseUrl();
+
+  // Instant practical stylist (unlimited). Cloud Gemini is optional enrichment only.
+  const localCritique = buildLocalStylingCritique(profile, items);
+  onCritiqueReady?.(localCritique);
 
   const critiquePromise = (async (): Promise<{
     critique: TryOnCritique;
     note: string | null;
-    htmlFallback: boolean;
   }> => {
     try {
       const response = await fetchWithTimeout(
@@ -542,55 +549,34 @@ export async function requestVirtualTryOn(
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ profile, items }),
         },
-        14000,
+        9000,
       );
 
       const parsed = await parseJsonSafely<TryOnApiResult>(response);
       if (parsed.data?.critique) {
         onCritiqueReady?.(parsed.data.critique);
-        return { critique: parsed.data.critique, note: null, htmlFallback: false };
+        return { critique: parsed.data.critique, note: null };
       }
-      if (parsed.isHtmlFallback) {
-        return {
-          critique: buildOfflineStylingCritique(profile, items),
-          note: null,
-          htmlFallback: true,
-        };
-      }
-      return {
-        critique: buildOfflineStylingCritique(profile, items),
-        note: parsed.errorMessage
-          ? `Stylist critique switched to offline styling notes (${parsed.errorMessage}).`
-          : null,
-        htmlFallback: false,
-      };
+      return { critique: localCritique, note: null };
     } catch {
-      return {
-        critique: buildOfflineStylingCritique(profile, items),
-        note: null,
-        htmlFallback: false,
-      };
+      return { critique: localCritique, note: null };
     }
   })();
 
-  if (visualMode === 'studio-board') {
-    const critiqueRes = await critiquePromise;
-    if (critiqueRes.htmlFallback) {
-      const buildKey = getBuildTimeGeminiKey();
-      if (buildKey) {
-        return tryOnViaDirectGeminiRest(buildKey, profile, items, options);
-      }
-    }
-    onCritiqueReady?.(critiqueRes.critique);
+  // Free unlimited path: local-pose / studio-board never waits on cloud queues
+  if (visualMode === 'local-pose' || visualMode === 'studio-board') {
     const visual = await buildLocalVisualResult(
       profile,
       items,
-      critiqueRes.critique,
+      localCritique,
       visualMode,
       onProgress,
     );
+    const critiqueRes = await critiquePromise;
+    const finalCritique = critiqueRes.critique;
+    onCritiqueReady?.(finalCritique);
     return {
-      critique: critiqueRes.critique,
+      critique: finalCritique,
       generatedImageUrl: visual.generatedImageUrl,
       tryOnImageError: visual.tryOnImageError ?? critiqueRes.note,
       isCompositeFallback: visual.isCompositeFallback,
@@ -598,33 +584,15 @@ export async function requestVirtualTryOn(
     };
   }
 
-  // Launch HF AI / Local Neural AI immediately at t=0 without waiting on critique text latency
-  const placeholderCritique = buildOfflineStylingCritique(profile, items);
+  // Optional cloud HF boost — may be slow/queued; always falls back locally
   const [critiqueRes, visual] = await Promise.all([
     critiquePromise,
-    buildLocalVisualResult(profile, items, placeholderCritique, visualMode, onProgress),
+    buildLocalVisualResult(profile, items, localCritique, visualMode, onProgress),
   ]);
 
-  let finalCritique = critiqueRes.critique;
-  if (critiqueRes.htmlFallback) {
-    const buildKey = getBuildTimeGeminiKey();
-    if (buildKey) {
-      // Reuse direct REST critique while keeping already-rendered visual image
-      try {
-        const directRes = await tryOnViaDirectGeminiRest(buildKey, profile, items, {
-          ...options,
-          visualMode: 'studio-board',
-        });
-        finalCritique = directRes.critique;
-      } catch {
-        // Keep offline styling critique cleanly
-      }
-    }
-  }
-
-  onCritiqueReady?.(finalCritique);
+  onCritiqueReady?.(critiqueRes.critique);
   return {
-    critique: finalCritique,
+    critique: critiqueRes.critique,
     generatedImageUrl: visual.generatedImageUrl,
     tryOnImageError: visual.tryOnImageError ?? critiqueRes.note,
     isCompositeFallback: visual.isCompositeFallback,

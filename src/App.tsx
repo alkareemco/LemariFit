@@ -211,7 +211,7 @@ export default function App() {
                   onClick={() => setActiveTab(nav.id)}
                   className={`min-h-[40px] border-b-2 px-1 text-sm font-semibold transition-colors whitespace-nowrap shrink-0 ${
                     active
-                      ? 'border-[#7C3AED] text-gray-900'
+                      ? 'border-gray-900 text-gray-900'
                       : 'border-transparent text-gray-500 hover:text-gray-900'
                   }`}
                 >
@@ -311,7 +311,7 @@ export default function App() {
                 type="button"
                 onClick={() => setActiveTab(nav.id)}
                 className={`flex min-h-[48px] flex-col items-center justify-center gap-1 transition-colors ${
-                  active ? 'text-[#7C3AED]' : 'text-gray-500 hover:text-gray-900'
+                  active ? 'text-gray-900' : 'text-gray-500 hover:text-gray-900'
                 }`}
               >
                 <Icon className="h-5 w-5" />

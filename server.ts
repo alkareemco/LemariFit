@@ -133,7 +133,12 @@ async function startServer() {
   app.use(express.json({ limit: '25mb' }));
 
   app.get('/api/health', (_req, res) => {
-    res.json({ ok: true, geminiConfigured: Boolean(getGeminiClient()) });
+    res.json({
+      ok: true,
+      geminiConfigured: Boolean(getGeminiClient()),
+      freeUnlimitedLocalAi: true,
+      defaultTryOnMode: 'local-pose',
+    });
   });
 
   app.post('/api/gemini/scan', async (req, res) => {
