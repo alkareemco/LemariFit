@@ -9,6 +9,7 @@ import {
 import type { LockerCategory, WardrobeItem, WarmthLevel } from '../types/wardrobe';
 import { fileToCompressedDataUrl, splitDataUrl } from '../utils/imageUtils';
 import { requestGarmentScan } from '../utils/apiClient';
+import { localScanConfidenceHint } from '../utils/localGarmentScan';
 import {
   createValidatedWardrobeItem,
   normalizeLockerCategory,
@@ -35,6 +36,7 @@ export function ScanItemModal({ isOpen, onClose, onSaveItem }: ScanItemModalProp
   const [statusIndex, setStatusIndex] = useState(0);
   const [scanError, setScanError] = useState<string | null>(null);
   const [scanSuccess, setScanSuccess] = useState(false);
+  const [scanSourceNote, setScanSourceNote] = useState<string | null>(null);
 
   const [name, setName] = useState('');
   const [locker, setLocker] = useState<LockerCategory>('tops');
@@ -73,6 +75,7 @@ export function ScanItemModal({ isOpen, onClose, onSaveItem }: ScanItemModalProp
     setIsScanning(false);
     setScanError(null);
     setScanSuccess(false);
+    setScanSourceNote(null);
     setName('');
     setLocker('tops');
     setSubCategory(getSubCategoriesForLocker('tops')[0]);
@@ -113,6 +116,7 @@ export function ScanItemModal({ isOpen, onClose, onSaveItem }: ScanItemModalProp
     setIsScanning(true);
     setStatusIndex(0);
     setScanError(null);
+    setScanSourceNote(null);
 
     try {
       const payload = await requestGarmentScan(
@@ -147,11 +151,16 @@ export function ScanItemModal({ isOpen, onClose, onSaveItem }: ScanItemModalProp
         setWarmthLevel(normalizeWarmthLevel(payload.warmth_level));
       }
       setScanSuccess(true);
+      setScanSourceNote(
+        payload.source === 'gemini'
+          ? 'Cloud AI scan berhasil — cek & simpan ke locker.'
+          : localScanConfidenceHint(payload),
+      );
     } catch (err) {
       setScanError(
         err instanceof Error
-          ? `${err.message} You can still classify and save this piece manually below.`
-          : 'Auto-scan failed. Tag manually below.',
+          ? `${err.message} Tag manual di bawah tetap bisa.`
+          : 'Auto-scan gagal. Tag manual di bawah.',
       );
       if (!name) setName('My Scanned Piece');
     } finally {
@@ -209,7 +218,7 @@ export function ScanItemModal({ isOpen, onClose, onSaveItem }: ScanItemModalProp
               AI Wardrobe Scanner
             </h2>
             <p className="text-xs text-gray-500">
-              Snap or upload a clothing item to auto-sort into your lockers.
+              Foto barang → auto-tag warna & locker. Scan lokal gratis tanpa batas.
             </p>
           </div>
           <button
@@ -288,9 +297,12 @@ export function ScanItemModal({ isOpen, onClose, onSaveItem }: ScanItemModalProp
           </div>
 
           {scanSuccess && (
-            <div className="flex items-center gap-2 rounded-xl border border-lime-300 bg-[#BEF264]/35 px-3.5 py-2.5 text-xs font-semibold text-gray-900">
-              <Sparkles className="h-4 w-4 text-[#7C3AED] shrink-0" />
-              <span>AI detected and sorted this piece. Review or tweak any tags below before saving.</span>
+            <div className="flex items-start gap-2 rounded-xl border border-lime-300 bg-[#BEF264]/35 px-3.5 py-2.5 text-xs font-semibold text-gray-900">
+              <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-[#3F6212]" />
+              <span>
+                {scanSourceNote ||
+                  'AI sudah menandai item ini. Cek tag di bawah lalu simpan ke locker.'}
+              </span>
             </div>
           )}
 
@@ -313,7 +325,7 @@ export function ScanItemModal({ isOpen, onClose, onSaveItem }: ScanItemModalProp
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="e.g., Washed Olive Gorpcore Shell"
-                className="mt-1.5 min-h-[44px] w-full rounded-xl border border-gray-200 bg-white px-3.5 text-sm text-gray-900 focus:border-[#7C3AED] focus:outline-none"
+                className="mt-1.5 min-h-[44px] w-full rounded-xl border border-gray-200 bg-white px-3.5 text-sm text-gray-900 focus:border-[#3F6212] focus:outline-none"
               />
             </div>
 
@@ -325,7 +337,7 @@ export function ScanItemModal({ isOpen, onClose, onSaveItem }: ScanItemModalProp
                 id="scan-locker"
                 value={locker}
                 onChange={(e) => handleLockerChange(e.target.value as LockerCategory)}
-                className="mt-1.5 min-h-[44px] w-full rounded-xl border border-gray-200 bg-white px-3 text-sm text-gray-900 focus:border-[#7C3AED] focus:outline-none"
+                className="mt-1.5 min-h-[44px] w-full rounded-xl border border-gray-200 bg-white px-3 text-sm text-gray-900 focus:border-[#3F6212] focus:outline-none"
               >
                 {LOCKERS.map((l) => (
                   <option key={l.id} value={l.id}>
@@ -343,7 +355,7 @@ export function ScanItemModal({ isOpen, onClose, onSaveItem }: ScanItemModalProp
                 <button
                   type="button"
                   onClick={() => setUseCustomSub((prev) => !prev)}
-                  className="text-[11px] font-semibold text-[#7C3AED] hover:underline"
+                  className="text-[11px] font-semibold text-[#3F6212] hover:underline"
                 >
                   {useCustomSub ? 'Pick from list' : 'Custom type'}
                 </button>
@@ -355,14 +367,14 @@ export function ScanItemModal({ isOpen, onClose, onSaveItem }: ScanItemModalProp
                   value={customSub}
                   onChange={(e) => setCustomSub(e.target.value)}
                   placeholder="Type custom category..."
-                  className="mt-1.5 min-h-[44px] w-full rounded-xl border border-gray-200 bg-white px-3.5 text-sm text-gray-900 focus:border-[#7C3AED] focus:outline-none"
+                  className="mt-1.5 min-h-[44px] w-full rounded-xl border border-gray-200 bg-white px-3.5 text-sm text-gray-900 focus:border-[#3F6212] focus:outline-none"
                 />
               ) : (
                 <select
                   id="scan-subcategory"
                   value={subCategory}
                   onChange={(e) => setSubCategory(e.target.value)}
-                  className="mt-1.5 min-h-[44px] w-full rounded-xl border border-gray-200 bg-white px-3 text-sm text-gray-900 focus:border-[#7C3AED] focus:outline-none"
+                  className="mt-1.5 min-h-[44px] w-full rounded-xl border border-gray-200 bg-white px-3 text-sm text-gray-900 focus:border-[#3F6212] focus:outline-none"
                 >
                   {getSubCategoriesForLocker(locker).map((sub) => (
                     <option key={sub} value={sub}>
@@ -391,7 +403,7 @@ export function ScanItemModal({ isOpen, onClose, onSaveItem }: ScanItemModalProp
                   value={colorPalette}
                   onChange={(e) => setColorPalette(e.target.value)}
                   placeholder="e.g., Cream Ivory"
-                  className="min-h-[44px] flex-1 rounded-xl border border-gray-200 bg-white px-3 text-sm text-gray-900 focus:border-[#7C3AED] focus:outline-none"
+                  className="min-h-[44px] flex-1 rounded-xl border border-gray-200 bg-white px-3 text-sm text-gray-900 focus:border-[#3F6212] focus:outline-none"
                 />
               </div>
             </div>
@@ -406,7 +418,7 @@ export function ScanItemModal({ isOpen, onClose, onSaveItem }: ScanItemModalProp
                 type="text"
                 value={materialPattern}
                 onChange={(e) => setMaterialPattern(e.target.value)}
-                className="mt-1.5 min-h-[44px] w-full rounded-xl border border-gray-200 bg-white px-3.5 text-sm text-gray-900 focus:border-[#7C3AED] focus:outline-none"
+                className="mt-1.5 min-h-[44px] w-full rounded-xl border border-gray-200 bg-white px-3.5 text-sm text-gray-900 focus:border-[#3F6212] focus:outline-none"
               />
               <datalist id="material-options">
                 {MATERIAL_PATTERN_TAGS.map((mat) => (
@@ -423,7 +435,7 @@ export function ScanItemModal({ isOpen, onClose, onSaveItem }: ScanItemModalProp
                 id="scan-warmth"
                 value={warmthLevel}
                 onChange={(e) => setWarmthLevel(e.target.value as WarmthLevel)}
-                className="mt-1.5 min-h-[44px] w-full rounded-xl border border-gray-200 bg-white px-3 text-sm text-gray-900 focus:border-[#7C3AED] focus:outline-none"
+                className="mt-1.5 min-h-[44px] w-full rounded-xl border border-gray-200 bg-white px-3 text-sm text-gray-900 focus:border-[#3F6212] focus:outline-none"
               >
                 <option value="light">Light / Breathable</option>
                 <option value="medium">Medium / All-Day</option>
@@ -441,7 +453,7 @@ export function ScanItemModal({ isOpen, onClose, onSaveItem }: ScanItemModalProp
                 value={customLabel}
                 onChange={(e) => setCustomLabel(e.target.value)}
                 placeholder="e.g., Borrowed from Kakak"
-                className="mt-1.5 min-h-[44px] w-full rounded-xl border border-gray-200 bg-white px-3.5 text-sm text-gray-900 focus:border-[#7C3AED] focus:outline-none"
+                className="mt-1.5 min-h-[44px] w-full rounded-xl border border-gray-200 bg-white px-3.5 text-sm text-gray-900 focus:border-[#3F6212] focus:outline-none"
               />
             </div>
           </div>
@@ -480,7 +492,7 @@ export function ScanItemModal({ isOpen, onClose, onSaveItem }: ScanItemModalProp
             <button
               type="submit"
               disabled={isSaving || isScanning}
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[#7C3AED] px-5 py-2 text-sm font-semibold text-white transition-transform hover:bg-[#6D28D9] active:scale-95 disabled:opacity-50"
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-gray-900 px-5 py-2 text-sm font-semibold text-white transition-transform hover:bg-gray-800 active:scale-95 disabled:opacity-50"
             >
               <Check className="h-4 w-4" />
               <span>{isSaving ? 'Saving...' : 'Save to Locker'}</span>

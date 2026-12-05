@@ -8,7 +8,11 @@ import type {
   WardrobeItem,
 } from '../types/wardrobe';
 import { buildTryOnLoadingPlan, resolveTryOnItems } from '../utils/wardrobeRules';
-import { requestVirtualTryOn, type TryOnVisualMode } from '../utils/apiClient';
+import {
+  DEFAULT_TRY_ON_MODE,
+  requestVirtualTryOn,
+  type TryOnVisualMode,
+} from '../utils/apiClient';
 import { GarmentVisual } from './GarmentVisual';
 
 interface TryOnStudioViewProps {
@@ -59,7 +63,7 @@ function SingleSlotDrawer({ title, hint, options, selectedId, onSelect }: SlotDr
               onClick={() => onSelect(item.id)}
               className={`flex w-28 shrink-0 flex-col overflow-hidden rounded-2xl border p-1.5 text-left transition-all ${
                 active
-                  ? 'border-[#7C3AED] bg-[#7C3AED]/5 ring-1 ring-[#7C3AED]'
+                  ? 'border-gray-900 bg-[#BEF264]/25 ring-1 ring-gray-900'
                   : 'border-gray-200 bg-white hover:border-gray-300'
               }`}
             >
@@ -92,9 +96,9 @@ export function TryOnStudioView({
 }: TryOnStudioViewProps) {
   const [isGenerating, setIsGenerating] = useState(false);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
-  const [visualMode, setVisualMode] = useState<TryOnVisualMode>('hf-diffusion');
+  const [visualMode, setVisualMode] = useState<TryOnVisualMode>(DEFAULT_TRY_ON_MODE);
   const [stageMessage, setStageMessage] = useState<string>(
-    'Siap memadukan foto model dengan item pilihanmu secara otomatis.',
+    'AI generatif open-source (Leffa) siap — hasil fotorealistik menyatu di badan, bukan tempelan.',
   );
   const [critique, setCritique] = useState<TryOnCritique | null>(null);
   const [generatedImageUrl, setGeneratedImageUrl] = useState<string | null>(null);
@@ -211,7 +215,7 @@ export function TryOnStudioView({
             Mix &amp; Match Studio
           </h1>
           <p className="mt-0.5 text-xs text-gray-500">
-            Layer pieces from any locker on yourself, Adek, or Bestie. Every slot can be set to None.
+            Coba outfit ke foto kamu / Adek / Bestie. Default: AI generatif Leffa (fotorealistik).
           </p>
         </div>
 
@@ -222,7 +226,7 @@ export function TryOnStudioView({
             <button
               type="button"
               onClick={onOpenProfiles}
-              className="text-xs font-semibold text-[#7C3AED] hover:underline"
+              className="text-xs font-semibold text-[#3F6212] hover:underline"
             >
               + Add Model
             </button>
@@ -239,7 +243,7 @@ export function TryOnStudioView({
                     onClick={() => onChangeSelection({ ...selection, profileId: prof.id })}
                     className={`flex min-h-[72px] w-44 shrink-0 items-center gap-2.5 rounded-2xl border p-2 text-left transition-all ${
                       active
-                        ? 'border-[#7C3AED] bg-[#7C3AED]/5 ring-1 ring-[#7C3AED]'
+                        ? 'border-gray-900 bg-[#BEF264]/25 ring-1 ring-gray-900'
                         : 'border-gray-200 bg-[#FAFAFA] hover:border-gray-300'
                     }`}
                   >
@@ -346,7 +350,7 @@ export function TryOnStudioView({
                   onClick={() => toggleAccessory(item.id)}
                   className={`flex w-28 shrink-0 flex-col overflow-hidden rounded-2xl border p-1.5 text-left transition-all ${
                     active
-                      ? 'border-[#7C3AED] bg-[#7C3AED]/5 ring-1 ring-[#7C3AED]'
+                      ? 'border-gray-900 bg-[#BEF264]/25 ring-1 ring-gray-900'
                       : 'border-gray-200 bg-white hover:border-gray-300'
                   }`}
                 >
@@ -372,7 +376,12 @@ export function TryOnStudioView({
       <aside className="space-y-5 lg:sticky lg:top-22 lg:col-span-5 lg:self-start">
         <div className="rounded-3xl border border-gray-200 bg-white p-5 sm:p-6">
           <div className="flex items-center justify-between gap-2">
-            <h2 className="text-base font-semibold text-gray-900">Virtual Try-On Canvas</h2>
+            <div>
+              <h2 className="text-base font-semibold text-gray-900">Virtual Try-On Canvas</h2>
+              <p className="mt-0.5 text-[11px] text-gray-500">
+                Leffa open-source · fotorealistik · gratis ZeroGPU
+              </p>
+            </div>
             <span className="font-mono text-xs text-gray-500 tabular-nums">
               {resolved.selectedItems.length} pieces
             </span>
@@ -412,13 +421,13 @@ export function TryOnStudioView({
 
               return (
                 <div className="flex aspect-[3/4] flex-col items-center justify-center p-5 text-center sm:p-6">
-                  <div className="h-10 w-10 animate-spin rounded-full border-4 border-gray-200 border-t-[#7C3AED]" />
+                  <div className="h-10 w-10 animate-spin rounded-full border-4 border-gray-200 border-t-[#BEF264]" />
                   <p className="mt-4 text-sm font-semibold text-gray-900">
                     Memakaikan outfit ke {resolved.profile?.name ?? 'Model'}...
                   </p>
 
                   <div className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-2.5 py-1 text-[11px] font-medium text-gray-700 tabular-nums">
-                    <Clock className="h-3.5 w-3.5 text-[#7C3AED]" />
+                    <Clock className="h-3.5 w-3.5 text-[#3F6212]" />
                     <span>{loadingPlan.etaLabel}</span>
                     <span aria-hidden="true" className="text-gray-300">·</span>
                     <span className="font-mono font-semibold text-gray-900">{elapsedSeconds}d</span>
@@ -431,7 +440,7 @@ export function TryOnStudioView({
                     </div>
                     <div className="h-2 w-full overflow-hidden rounded-full bg-gray-200">
                       <div
-                        className="h-full rounded-full bg-[#7C3AED] transition-all duration-500"
+                        className="h-full rounded-full bg-[#BEF264] transition-all duration-500"
                         style={{ width: `${progressPercent}%` }}
                       />
                     </div>
@@ -460,7 +469,7 @@ export function TryOnStudioView({
                               done
                                 ? 'bg-[#BEF264] text-gray-900'
                                 : current
-                                  ? 'bg-[#7C3AED] text-white'
+                                  ? 'bg-gray-900 text-white'
                                   : 'bg-gray-100 text-gray-400'
                             }`}
                           >
@@ -526,35 +535,38 @@ export function TryOnStudioView({
             <button
               type="button"
               onClick={() => setVisualMode('hf-diffusion')}
-              className={`min-h-[40px] rounded-xl px-2 py-2 text-[11px] font-semibold transition-colors ${
+              className={`min-h-[44px] rounded-xl px-2 py-2 text-[11px] font-semibold leading-tight transition-colors ${
                 visualMode === 'hf-diffusion'
                   ? 'bg-gray-900 text-white'
                   : 'text-gray-600 hover:text-gray-900'
               }`}
             >
-              Qwen &amp; HF AI
+              Generatif AI
+              <span className="mt-0.5 block text-[9px] font-medium opacity-80">Leffa realistis</span>
             </button>
             <button
               type="button"
               onClick={() => setVisualMode('local-pose')}
-              className={`min-h-[40px] rounded-xl px-2 py-2 text-[11px] font-semibold transition-colors ${
+              className={`min-h-[44px] rounded-xl px-2 py-2 text-[11px] font-semibold leading-tight transition-colors ${
                 visualMode === 'local-pose'
                   ? 'bg-gray-900 text-white'
                   : 'text-gray-600 hover:text-gray-900'
               }`}
             >
-              Local Neural AI
+              Lokal Cepat
+              <span className="mt-0.5 block text-[9px] font-medium opacity-80">overlay</span>
             </button>
             <button
               type="button"
               onClick={() => setVisualMode('studio-board')}
-              className={`min-h-[40px] rounded-xl px-2 py-2 text-[11px] font-semibold transition-colors ${
+              className={`min-h-[44px] rounded-xl px-2 py-2 text-[11px] font-semibold leading-tight transition-colors ${
                 visualMode === 'studio-board'
                   ? 'bg-gray-900 text-white'
                   : 'text-gray-600 hover:text-gray-900'
               }`}
             >
               Studio Board
+              <span className="mt-0.5 block text-[9px] font-medium opacity-80">moodboard</span>
             </button>
           </div>
 
@@ -562,10 +574,16 @@ export function TryOnStudioView({
             type="button"
             onClick={handleGenerate}
             disabled={isGenerating || !resolved.profile || !resolved.hasGarments}
-            className="mt-3 flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-[#7C3AED] px-5 py-3 text-sm font-semibold text-white transition-transform hover:bg-[#6D28D9] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45"
+            className="mt-3 flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-gray-900 px-5 py-3 text-sm font-semibold text-white transition-transform hover:bg-gray-800 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45"
           >
-            <Sparkles className="h-4 w-4" />
-            <span>{isGenerating ? 'Styling Outfit...' : 'Generate Try-On & Critique'}</span>
+            <Sparkles className="h-4 w-4 text-[#BEF264]" />
+            <span>
+              {isGenerating
+                ? 'AI sedang merekayasa outfit...'
+                : visualMode === 'hf-diffusion'
+                  ? 'Generate AI Realistis (Leffa)'
+                  : 'Generate Try-On'}
+            </span>
           </button>
 
           {errorMsg && (

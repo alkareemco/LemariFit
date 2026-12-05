@@ -196,7 +196,7 @@ export async function renderStudioTryOnComposite(
   orderedItems.forEach((item, idx) => {
     const sx = colLeftX + 20 + idx * 72;
     const sy = swatchCardY + 42;
-    ctx.fillStyle = /^#[0-9A-Fa-f]{6}$/.test(item.colorHex) ? item.colorHex : '#7C3AED';
+    ctx.fillStyle = /^#[0-9A-Fa-f]{6}$/.test(item.colorHex) ? item.colorHex : '#3F6212';
     drawRoundedRect(ctx, sx, sy, 56, 28, 8);
     ctx.fill();
     ctx.strokeStyle = '#D1D5DB';
@@ -237,7 +237,7 @@ export async function renderStudioTryOnComposite(
 
     const textX = thumbX + thumbSize + 16;
     const textMaxW = colRightW - thumbSize - 40;
-    ctx.fillStyle = '#7C3AED';
+    ctx.fillStyle = '#3F6212';
     ctx.font = '700 14px sans-serif';
     ctx.fillText(item.locker.toUpperCase(), textX, cy + 38);
 

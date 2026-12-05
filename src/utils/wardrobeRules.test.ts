@@ -224,12 +224,12 @@ test('buildTryOnLoadingPlan omits hijab steps unless user actually selected head
     bodyOnlyPlan.steps.some((s) => s.toLowerCase().includes('hijab') || s.toLowerCase().includes('tahap 2/2')),
     false,
   );
-  assert.ok(bodyOnlyPlan.etaLabel.includes('15–35'));
+  assert.ok(bodyOnlyPlan.etaLabel.toLowerCase().includes('leffa'));
 
   const withHijabPlan = buildTryOnLoadingPlan([sampleItems[0], sampleItems[3]], 'hf-diffusion');
   assert.equal(withHijabPlan.hasHeadwearStep, true);
   assert.ok(withHijabPlan.steps.some((s) => s.includes('Oat Crinkle Pashmina')));
-  assert.ok(withHijabPlan.etaLabel.includes('25–50'));
+  assert.ok(withHijabPlan.etaLabel.toLowerCase().includes('leffa'));
 
   const localPlan = buildTryOnLoadingPlan([sampleItems[0], sampleItems[1]], 'local-pose');
   assert.ok(localPlan.etaLabel.includes('3–8'));

@@ -202,23 +202,23 @@ export function buildTryOnLoadingPlan(
   const bodySummary = bodyItems.map((i) => i.name).slice(0, 3).join(', ');
 
   if (bodyItems.length > 0 && headwearItem) {
-    steps.push(`Tahap 1/2: Memadukan ${bodySummary}`);
-    steps.push(`Tahap 2/2: Mengunci ${headwearItem.name} sesuai referensi`);
+    steps.push(`Leffa: merekayasa ${bodySummary} menyatu ke tubuh`);
+    steps.push(`Mengunci ${headwearItem.name} sesuai referensi`);
     return {
       minSeconds: 25,
-      maxSeconds: 50,
-      etaLabel: 'Estimasi ±25–50 dtk (2 tahap Qwen AI)',
+      maxSeconds: 70,
+      etaLabel: 'Estimasi ±25–70 dtk (Leffa generatif)',
       steps,
       hasHeadwearStep: true,
     };
   }
 
   if (bodyItems.length > 0) {
-    steps.push(`Memadukan ${bodySummary} sesuai foto referensi`);
+    steps.push(`Leffa open-source: merekayasa ${bodySummary} fotorealistik`);
     return {
-      minSeconds: 15,
-      maxSeconds: 35,
-      etaLabel: 'Estimasi ±15–35 dtk (Qwen & HF AI)',
+      minSeconds: 12,
+      maxSeconds: 45,
+      etaLabel: 'Estimasi ±12–45 dtk (Leffa generatif)',
       steps,
       hasHeadwearStep: false,
     };
@@ -229,7 +229,7 @@ export function buildTryOnLoadingPlan(
     return {
       minSeconds: 12,
       maxSeconds: 28,
-      etaLabel: 'Estimasi ±12–28 dtk (Qwen & HF AI)',
+      etaLabel: 'Estimasi ±12–28 dtk (AI generatif)',
       steps,
       hasHeadwearStep: true,
     };

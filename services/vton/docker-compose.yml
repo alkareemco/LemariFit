@@ -1,0 +1,42 @@
+# Photorealistic open-source VTON on a machine WITH NVIDIA GPU + nvidia-container-toolkit.
+# Usage:
+#   cd services/vton
+#   docker compose up --build
+# Then set LemariFit Settings → Server AI Lokal = http://<host-ip>:7861
+services:
+  leffa-gradio:
+    image: pytorch/pytorch:2.4.1-cuda12.1-cudnn9-runtime
+    working_dir: /app
+    volumes:
+      - ./Leffa:/app
+      - leffa-hf-cache:/root/.cache/huggingface
+    command: >
+      bash -lc "pip install -r requirements.txt &&
+      python app.py --server_name 0.0.0.0 --server_port 7860"
+    ports:
+      - "7860:7860"
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+
+  vton-proxy:
+    image: python:3.12-slim
+    working_dir: /svc
+    volumes:
+      - ./:/svc
+    environment:
+      LEFFA_LOCAL_URL: http://leffa-gradio:7860
+      VTON_PORT: "7861"
+    command: >
+      bash -lc "pip install -r requirements.txt && python server.py"
+    ports:
+      - "7861:7861"
+    depends_on:
+      - leffa-gradio
+
+volumes:
+  leffa-hf-cache:

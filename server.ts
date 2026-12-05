@@ -132,8 +132,21 @@ async function startServer() {
   });
   app.use(express.json({ limit: '25mb' }));
 
-  app.get('/api/health', (_req, res) => {
-    res.json({ ok: true, geminiConfigured: Boolean(getGeminiClient()) });
+  app.get('/api/health', async (_req, res) => {
+    let leffa: unknown = null;
+    try {
+      const r = await fetch(`${(process.env.VTON_PROXY_URL || 'http://127.0.0.1:7861').replace(/\/+$/, '')}/health`);
+      leffa = await r.json();
+    } catch {
+      leffa = { ok: false };
+    }
+    res.json({
+      ok: true,
+      geminiConfigured: Boolean(getGeminiClient()),
+      generativeVton: 'leffa-open-source',
+      defaultTryOnMode: 'hf-diffusion',
+      leffa,
+    });
   });
 
   app.post('/api/gemini/scan', async (req, res) => {
@@ -313,6 +326,63 @@ async function startServer() {
     } catch (err) {
       const formatted = formatGeminiError(err);
       res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  // Photorealistic open-source Leffa VTON (HF ZeroGPU or local Gradio)
+  const vtonProxyBase = (process.env.VTON_PROXY_URL || 'http://127.0.0.1:7861').replace(/\/+$/, '');
+
+  app.get('/api/vton/health', async (_req, res) => {
+    try {
+      const r = await fetch(`${vtonProxyBase}/health`);
+      const data = await r.json();
+      res.status(r.ok ? 200 : 503).json(data);
+    } catch (err) {
+      res.status(503).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'VTON proxy offline',
+        hint: 'Start: python3 services/vton/server.py',
+      });
+    }
+  });
+
+  app.post('/api/vton/tryon', async (req, res) => {
+    try {
+      const r = await fetch(`${vtonProxyBase}/tryon`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(req.body),
+      });
+      const data = await r.json();
+      if (!r.ok) {
+        res.status(r.status).json({ error: data.detail || data.error || 'Leffa try-on failed' });
+        return;
+      }
+      res.json(data);
+    } catch (err) {
+      res.status(503).json({
+        error: err instanceof Error ? err.message : 'VTON proxy unreachable',
+      });
+    }
+  });
+
+  app.post('/api/vton/tryon/multi', async (req, res) => {
+    try {
+      const r = await fetch(`${vtonProxyBase}/tryon/multi`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(req.body),
+      });
+      const data = await r.json();
+      if (!r.ok) {
+        res.status(r.status).json({ error: data.detail || data.error || 'Leffa multi try-on failed' });
+        return;
+      }
+      res.json(data);
+    } catch (err) {
+      res.status(503).json({
+        error: err instanceof Error ? err.message : 'VTON proxy unreachable',
+      });
     }
   });
 

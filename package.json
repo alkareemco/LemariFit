@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",
+    "dev:vton": "python3 services/vton/server.py",
     "start": "NODE_ENV=production node server.ts",
     "build": "vite build",
     "preview": "vite preview",

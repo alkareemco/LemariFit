@@ -123,14 +123,11 @@ export function generateDailyOotd(
       )
     : null;
 
-  const selectedHijab =
-    hijabs.length > 0
-      ? pickBySeed(
-          sortPhotoFirst(hijabs),
-          shuffleIndex === 0 ? 0 : seed,
-          shuffleIndex === 0 ? 0 : shuffleIndex + 7,
-        )
-      : null;
+  // Hijab/headwear is opt-in on shuffle so daily OOTD stays practical for open-hair portraits
+  const includeHeadwear = hijabs.length > 0 && shuffleIndex > 0 && shuffleIndex % 2 === 1;
+  const selectedHijab = includeHeadwear
+    ? pickBySeed(sortPhotoFirst(hijabs), seed, shuffleIndex + 7)
+    : null;
   const selectedFootwear = pickBySeed(
     sortPhotoFirst(footwears),
     shuffleIndex === 0 ? 0 : seed,
