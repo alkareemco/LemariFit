@@ -6,10 +6,10 @@ import { buildLocalStylingCritique } from './localStylist';
 import { renderLocalPoseTryOn } from './localBodyTryOn';
 import { renderStudioTryOnComposite } from './studioComposite';
 
-/** Default: on-device neural try-on — free & unlimited. Cloud modes are optional boosts. */
-export type TryOnVisualMode = 'local-pose' | 'studio-board' | 'hf-diffusion';
+/** Default: open-source generative VTON (Leffa) — photorealistic, free ZeroGPU. */
+export type TryOnVisualMode = 'hf-diffusion' | 'local-pose' | 'studio-board';
 
-export const DEFAULT_TRY_ON_MODE: TryOnVisualMode = 'local-pose';
+export const DEFAULT_TRY_ON_MODE: TryOnVisualMode = 'hf-diffusion';
 
 export interface ScanApiResult {
   item_name?: string;
@@ -340,7 +340,7 @@ async function buildLocalVisualResult(
   if (visualMode === 'hf-diffusion') {
     try {
       const itemSummary = items.map((i) => i.name).slice(0, 3).join(', ');
-      onProgress?.(`Menghubungkan Qwen & HF AI untuk ${itemSummary}...`);
+      onProgress?.(`AI generatif open-source (Leffa/Qwen) · ${itemSummary}...`);
       const hfResult = await renderHfGenerativeTryOn(profile, items, onProgress);
       return {
         generatedImageUrl: hfResult.imageUrl,
@@ -350,28 +350,38 @@ async function buildLocalVisualResult(
       };
     } catch (err) {
       hfFallbackReason =
-        err instanceof Error ? err.message : 'HuggingFace Try-On queue unavailable.';
+        err instanceof Error ? err.message : 'Generative try-on queue unavailable.';
+      // Do NOT silently paste-composite when user asked for generative AI —
+      // surface the error so they can retry rather than get a cut-paste look.
+      throw new Error(
+        hfFallbackReason ||
+          'AI generatif sedang sibuk. Coba lagi, atau pilih mode Lokal jika butuh hasil cepat.',
+      );
     }
   }
 
-  onProgress?.('Running Local Neural AI (U2-Net 4.4MB + MediaPipe Pose)...');
-  const poseResult = await renderLocalPoseTryOn(profile, items, { onProgress });
-  if (poseResult.imageUrl && poseResult.poseDetected) {
-    return {
-      generatedImageUrl: poseResult.imageUrl,
-      tryOnImageError: hfFallbackReason || null,
-      isCompositeFallback: false,
-      visualSource: 'local-pose',
-    };
+  if (visualMode === 'local-pose') {
+    onProgress?.('Running Local Neural AI (U2-Net 4.4MB + MediaPipe Pose)...');
+    const poseResult = await renderLocalPoseTryOn(profile, items, { onProgress });
+    if (poseResult.imageUrl && poseResult.poseDetected) {
+      return {
+        generatedImageUrl: poseResult.imageUrl,
+        tryOnImageError: hfFallbackReason || null,
+        isCompositeFallback: false,
+        visualSource: 'local-pose',
+      };
+    }
   }
 
-  // Automatic fallback to Studio Fit Board if photo had no clear full-body pose
+  // Studio Fit Board only when explicitly chosen or local pose had no body landmarks
   const boardUrl = await renderStudioTryOnComposite(profile, items, critique);
   return {
     generatedImageUrl: boardUrl,
     tryOnImageError:
       hfFallbackReason ||
-      'No full-body pose detected in portrait — rendered Studio Fit Board instead.',
+      (visualMode === 'local-pose'
+        ? 'No full-body pose detected — rendered Studio Fit Board instead.'
+        : null),
     isCompositeFallback: true,
     visualSource: 'studio-board',
   };
@@ -563,28 +573,7 @@ export async function requestVirtualTryOn(
     }
   })();
 
-  // Free unlimited path: local-pose / studio-board never waits on cloud queues
-  if (visualMode === 'local-pose' || visualMode === 'studio-board') {
-    const visual = await buildLocalVisualResult(
-      profile,
-      items,
-      localCritique,
-      visualMode,
-      onProgress,
-    );
-    const critiqueRes = await critiquePromise;
-    const finalCritique = critiqueRes.critique;
-    onCritiqueReady?.(finalCritique);
-    return {
-      critique: finalCritique,
-      generatedImageUrl: visual.generatedImageUrl,
-      tryOnImageError: visual.tryOnImageError ?? critiqueRes.note,
-      isCompositeFallback: visual.isCompositeFallback,
-      visualSource: visual.visualSource,
-    };
-  }
-
-  // Optional cloud HF boost — may be slow/queued; always falls back locally
+  // Generative Leffa/Qwen is the primary photoreal path; local modes stay instant.
   const [critiqueRes, visual] = await Promise.all([
     critiquePromise,
     buildLocalVisualResult(profile, items, localCritique, visualMode, onProgress),

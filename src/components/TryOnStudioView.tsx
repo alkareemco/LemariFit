@@ -98,7 +98,7 @@ export function TryOnStudioView({
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [visualMode, setVisualMode] = useState<TryOnVisualMode>(DEFAULT_TRY_ON_MODE);
   const [stageMessage, setStageMessage] = useState<string>(
-    'AI lokal siap generate gratis tanpa batas — pilih model & item, lalu tap Generate.',
+    'AI generatif open-source (Leffa) siap — hasil fotorealistik menyatu di badan, bukan tempelan.',
   );
   const [critique, setCritique] = useState<TryOnCritique | null>(null);
   const [generatedImageUrl, setGeneratedImageUrl] = useState<string | null>(null);
@@ -215,7 +215,7 @@ export function TryOnStudioView({
             Mix &amp; Match Studio
           </h1>
           <p className="mt-0.5 text-xs text-gray-500">
-            Coba outfit ke foto kamu / Adek / Bestie. Mode default: AI lokal gratis tanpa kuota.
+            Coba outfit ke foto kamu / Adek / Bestie. Default: AI generatif Leffa (fotorealistik).
           </p>
         </div>
 
@@ -379,7 +379,7 @@ export function TryOnStudioView({
             <div>
               <h2 className="text-base font-semibold text-gray-900">Virtual Try-On Canvas</h2>
               <p className="mt-0.5 text-[11px] text-gray-500">
-                Gratis · tanpa batas · jalan di perangkatmu
+                Leffa open-source · fotorealistik · gratis ZeroGPU
               </p>
             </div>
             <span className="font-mono text-xs text-gray-500 tabular-nums">
@@ -534,6 +534,18 @@ export function TryOnStudioView({
           <div className="mt-4 grid grid-cols-3 gap-1.5 rounded-2xl border border-gray-200 bg-[#FAFAFA] p-1">
             <button
               type="button"
+              onClick={() => setVisualMode('hf-diffusion')}
+              className={`min-h-[44px] rounded-xl px-2 py-2 text-[11px] font-semibold leading-tight transition-colors ${
+                visualMode === 'hf-diffusion'
+                  ? 'bg-gray-900 text-white'
+                  : 'text-gray-600 hover:text-gray-900'
+              }`}
+            >
+              Generatif AI
+              <span className="mt-0.5 block text-[9px] font-medium opacity-80">Leffa realistis</span>
+            </button>
+            <button
+              type="button"
               onClick={() => setVisualMode('local-pose')}
               className={`min-h-[44px] rounded-xl px-2 py-2 text-[11px] font-semibold leading-tight transition-colors ${
                 visualMode === 'local-pose'
@@ -541,8 +553,8 @@ export function TryOnStudioView({
                   : 'text-gray-600 hover:text-gray-900'
               }`}
             >
-              Lokal Gratis
-              <span className="mt-0.5 block text-[9px] font-medium opacity-80">tanpa batas</span>
+              Lokal Cepat
+              <span className="mt-0.5 block text-[9px] font-medium opacity-80">overlay</span>
             </button>
             <button
               type="button"
@@ -554,19 +566,7 @@ export function TryOnStudioView({
               }`}
             >
               Studio Board
-              <span className="mt-0.5 block text-[9px] font-medium opacity-80">cepat</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setVisualMode('hf-diffusion')}
-              className={`min-h-[44px] rounded-xl px-2 py-2 text-[11px] font-semibold leading-tight transition-colors ${
-                visualMode === 'hf-diffusion'
-                  ? 'bg-gray-900 text-white'
-                  : 'text-gray-600 hover:text-gray-900'
-              }`}
-            >
-              Cloud AI
-              <span className="mt-0.5 block text-[9px] font-medium opacity-80">opsional</span>
+              <span className="mt-0.5 block text-[9px] font-medium opacity-80">moodboard</span>
             </button>
           </div>
 
@@ -577,7 +577,13 @@ export function TryOnStudioView({
             className="mt-3 flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-gray-900 px-5 py-3 text-sm font-semibold text-white transition-transform hover:bg-gray-800 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45"
           >
             <Sparkles className="h-4 w-4 text-[#BEF264]" />
-            <span>{isGenerating ? 'Generating...' : 'Generate Try-On (Gratis)'}</span>
+            <span>
+              {isGenerating
+                ? 'AI sedang merekayasa outfit...'
+                : visualMode === 'hf-diffusion'
+                  ? 'Generate AI Realistis (Leffa)'
+                  : 'Generate Try-On'}
+            </span>
           </button>
 
           {errorMsg && (

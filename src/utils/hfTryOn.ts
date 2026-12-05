@@ -956,11 +956,145 @@ function isHeadwearSlot(item: WardrobeItem): boolean {
   return Boolean(item.isHijabOrHeadwear || (item.locker === 'modest' && !item.isOnePiece));
 }
 
+function mapItemToLeffaType(item: WardrobeItem): 'upper_body' | 'lower_body' | 'dresses' | null {
+  if (item.locker === 'modest' && item.isOnePiece) return 'dresses';
+  if (item.locker === 'tops' || item.locker === 'outerwear') return 'upper_body';
+  if (item.locker === 'bottoms') return 'lower_body';
+  return null;
+}
+
+async function runLeffaGenerativeTryOn(
+  profile: BodyProfile,
+  items: WardrobeItem[],
+  onProgress?: (stage: string) => void,
+): Promise<string> {
+  const garments: Array<{ dataUrl: string; type: 'upper_body' | 'lower_body' | 'dresses' }> = [];
+  // Prefer outerwear over tee when both exist for a cleaner single upper pass, else stack tee then outer via multi
+  const onePiece = items.find((i) => i.locker === 'modest' && i.isOnePiece && i.imageUrl);
+  const outer = items.find((i) => i.locker === 'outerwear' && i.imageUrl);
+  const top = items.find((i) => i.locker === 'tops' && i.imageUrl);
+  const bottom = items.find((i) => i.locker === 'bottoms' && i.imageUrl);
+
+  if (onePiece?.imageUrl) {
+    garments.push({ dataUrl: onePiece.imageUrl, type: 'dresses' });
+  } else {
+    // Inner tee first so outer can layer over generated result when both exist
+    if (top?.imageUrl) garments.push({ dataUrl: top.imageUrl, type: 'upper_body' });
+    if (outer?.imageUrl && !top?.imageUrl) {
+      garments.push({ dataUrl: outer.imageUrl, type: 'upper_body' });
+    }
+    if (bottom?.imageUrl) garments.push({ dataUrl: bottom.imageUrl, type: 'lower_body' });
+  }
+
+  if (garments.length === 0) {
+    throw new Error('Tidak ada item atasan/bawahan dengan foto untuk Leffa VTON.');
+  }
+
+  const names = items
+    .filter((i) => mapItemToLeffaType(i) && i.imageUrl)
+    .map((i) => i.name)
+    .slice(0, 3)
+    .join(', ');
+  onProgress?.(
+    `AI generatif Leffa (open-source): menyatukan ${names} ke tubuh secara fotorealistik...`,
+  );
+
+  // Resolve relative /src asset URLs to absolute for the Node→Python proxy
+  const toAbsoluteDataUrl = async (src: string): Promise<string> => {
+    if (src.startsWith('data:')) return src;
+    const res = await fetch(src);
+    if (!res.ok) throw new Error(`Gagal memuat referensi garment (${res.status})`);
+    const blob = await res.blob();
+    return blobToDataUrl(blob);
+  };
+
+  const personDataUrl = await toAbsoluteDataUrl(profile.photoDataUrl);
+  const resolvedGarments = await Promise.all(
+    garments.map(async (g) => ({
+      dataUrl: await toAbsoluteDataUrl(g.dataUrl),
+      type: g.type,
+    })),
+  );
+
+  const baseUrl = getApiBaseUrl();
+  const response = await fetch(`${baseUrl}/api/vton/tryon/multi`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      personDataUrl,
+      garments: resolvedGarments,
+      steps: 30,
+      seed: 42,
+      accelerate: true,
+    }),
+  });
+
+  const payload = (await response.json()) as { imageUrl?: string; error?: string; detail?: string };
+  if (!response.ok || !payload.imageUrl) {
+    throw new Error(payload.error || payload.detail || `Leffa VTON gagal (${response.status})`);
+  }
+
+  // Optional second pass: open outerwear over generated inner tee via Qwen when both exist
+  if (top?.imageUrl && outer?.imageUrl && !onePiece) {
+    try {
+      onProgress?.(`AI generatif: melapisi ${outer.name} terbuka di atas kaos...`);
+      return await runQwenMirrors(
+        payload.imageUrl,
+        [outer.imageUrl],
+        `Keep Image 1 identity, pose, face, and lower body identical. Layer the ${outer.colorPalette} ${outer.subCategory} from Image 2 worn OPEN/UNZIPPED over the existing top so the inner shirt stays visible at the neckline.`,
+        6,
+        `Leffa+Qwen: layer ${outer.name}`,
+        onProgress,
+      );
+    } catch {
+      return payload.imageUrl;
+    }
+  }
+
+  return payload.imageUrl;
+}
+
 export async function renderHfGenerativeTryOn(
   profile: BodyProfile,
   items: WardrobeItem[],
   onProgress?: (stage: string) => void,
 ): Promise<HfGenerativeResult> {
+  // Primary: open-source Leffa diffusion VTON (photorealistic body blend)
+  try {
+    const leffaUrl = await runLeffaGenerativeTryOn(profile, items, onProgress);
+    const headwearItem = items.find(isHeadwearSlot) ?? null;
+    if (headwearItem?.imageUrl) {
+      try {
+        const hexTag = /^#[0-9A-Fa-f]{6}$/.test(headwearItem.colorHex)
+          ? ` exact shade ${headwearItem.colorHex}`
+          : '';
+        const isHijab = isHijabSubCategoryOrLabel(`${headwearItem.name} ${headwearItem.subCategory}`);
+        onProgress?.(`AI generatif: mengunci ${headwearItem.name}...`);
+        const withHead = await runQwenMirrors(
+          leffaUrl,
+          [headwearItem.imageUrl],
+          isHijab
+            ? `Keep Image 1 full-body pose, face, and clothes. Drape ONLY the EXACT ${headwearItem.colorPalette}${hexTag} ${headwearItem.subCategory} from Image 2 over hair/ears/neck naturally.`
+            : `Keep Image 1 full-body pose, face, and clothes. Place ONLY the EXACT ${headwearItem.colorPalette}${hexTag} ${headwearItem.subCategory} from Image 2 on the head.`,
+          8,
+          `Leffa+Qwen headwear`,
+          onProgress,
+        );
+        return { imageUrl: withHead, notice: null };
+      } catch {
+        return {
+          imageUrl: leffaUrl,
+          notice: `Leffa sudah menyatukan outfit ke tubuh; ${headwearItem.name} dilewati (antrean penuh).`,
+        };
+      }
+    }
+    return { imageUrl: leffaUrl, notice: null };
+  } catch (leffaErr) {
+    onProgress?.(
+      `Leffa sibuk (${leffaErr instanceof Error ? leffaErr.message.slice(0, 80) : 'error'}) — mencoba Qwen Image Edit...`,
+    );
+  }
+
   // 2-Stage Pipeline when headwear/hijab is also chosen; 1-Stage when only body items are chosen
   const headwearItem = items.find(isHeadwearSlot) ?? null;
   const bodyItems = items.filter((i) => i.id !== headwearItem?.id);

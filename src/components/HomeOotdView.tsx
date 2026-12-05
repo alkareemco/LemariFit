@@ -61,7 +61,7 @@ export function HomeOotdView({
               <span>{ootd.dominantVibe}</span>
               <span aria-hidden="true">·</span>
               <span className="rounded-md bg-[#BEF264]/50 px-1.5 py-0.5 font-semibold text-[#3F6212]">
-                AI lokal gratis
+                AI generatif Leffa
               </span>
             </div>
 
@@ -94,7 +94,7 @@ export function HomeOotdView({
               className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-gray-900 px-5 py-2.5 text-sm font-semibold text-white transition-transform hover:bg-gray-800 active:scale-95 disabled:cursor-not-allowed disabled:opacity-45 whitespace-nowrap shrink-0"
             >
               <Sparkles className="h-4 w-4 text-[#BEF264]" />
-              <span>Coba Fit (Gratis)</span>
+              <span>Coba Fit Realistis</span>
             </button>
 
             <button
