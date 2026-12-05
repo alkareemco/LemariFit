@@ -4,6 +4,7 @@ import { renderHfGenerativeTryOn } from './hfTryOn';
 import { scanGarmentLocally, type LocalScanResult } from './localGarmentScan';
 import { buildLocalStylingCritique } from './localStylist';
 import { renderLocalPoseTryOn } from './localBodyTryOn';
+import { getRuntimeApiBaseUrl } from './runtimeConfig';
 import { renderStudioTryOnComposite } from './studioComposite';
 
 /** Default: open-source generative VTON (Leffa) — photorealistic, free ZeroGPU. */
@@ -79,9 +80,7 @@ export async function parseJsonSafely<T>(response: Response): Promise<{
 }
 
 function getApiBaseUrl(): string {
-  const envBase = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.trim();
-  if (!envBase) return '';
-  return envBase.replace(/\/+$/, '');
+  return getRuntimeApiBaseUrl();
 }
 
 function getBuildTimeGeminiKey(): string | null {

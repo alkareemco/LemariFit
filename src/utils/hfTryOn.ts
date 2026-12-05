@@ -1,5 +1,6 @@
 import type { BodyProfile, WardrobeItem } from '../types/wardrobe';
 import type { BodyAnchorLayout } from './localBodyTryOn';
+import { getRuntimeApiBaseUrl } from './runtimeConfig';
 import { isHijabSubCategoryOrLabel } from './wardrobeRules';
 
 const IDM_VTON_HOSTS = [
@@ -267,9 +268,7 @@ function getHfHeaders(): Record<string, string> {
 }
 
 function getApiBaseUrl(): string {
-  const envBase = (import.meta.env?.VITE_API_BASE_URL as string | undefined)?.trim();
-  if (!envBase) return '';
-  return envBase.replace(/\/+$/, '');
+  return getRuntimeApiBaseUrl();
 }
 
 async function srcToBlobWithSize(
@@ -1017,19 +1016,36 @@ async function runLeffaGenerativeTryOn(
   );
 
   const baseUrl = getApiBaseUrl();
-  const response = await fetch(`${baseUrl}/api/vton/tryon/multi`, {
+  const body = JSON.stringify({
+    personDataUrl,
+    garments: resolvedGarments,
+    steps: 30,
+    seed: 42,
+    accelerate: true,
+  });
+  // Prefer LemariFit Express route; fall back to bare Python proxy (/tryon/multi)
+  let response = await fetch(`${baseUrl}/api/vton/tryon/multi`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      personDataUrl,
-      garments: resolvedGarments,
-      steps: 30,
-      seed: 42,
-      accelerate: true,
-    }),
+    body,
   });
+  if (response.status === 404) {
+    response = await fetch(`${baseUrl}/tryon/multi`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body,
+    });
+  }
 
-  const payload = (await response.json()) as { imageUrl?: string; error?: string; detail?: string };
+  const rawText = await response.text();
+  let payload: { imageUrl?: string; error?: string; detail?: string } = {};
+  try {
+    payload = JSON.parse(rawText || '{}') as typeof payload;
+  } catch {
+    throw new Error(
+      'Server VTON mengembalikan non-JSON (APK tanpa Server AI Lokal?). Isi URL PC GPU di Settings.',
+    );
+  }
   if (!response.ok || !payload.imageUrl) {
     throw new Error(payload.error || payload.detail || `Leffa VTON gagal (${response.status})`);
   }

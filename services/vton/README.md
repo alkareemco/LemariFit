@@ -1,30 +1,39 @@
-# LemariFit Generative VTON (open-source)
+# Generative VTON open-source (Leffa / IDM / OOT)
 
-Photorealistic virtual try-on using open-source diffusion models — **not** cut-and-paste overlays.
+## Kenapa tidak “langsung di HP tanpa batas”?
 
-## Engines (auto-fallback)
+Try-on fotorealistik kelas berbayar = **model diffusion** (Leffa, IDM-VTON, CatVTON).  
+Itu **butuh GPU NVIDIA**. CPU HP / VM tanpa GPU tidak akan menyamai kualitas itu.
 
-1. **Leffa** — [franciszzj/Leffa](https://huggingface.co/spaces/franciszzj/Leffa) / [GitHub](https://github.com/franciszzj/Leffa)
-2. **IDM-VTON** — [Nymbo/Virtual-Try-On](https://huggingface.co/spaces/Nymbo/Virtual-Try-On), [yisol/IDM-VTON](https://huggingface.co/spaces/yisol/IDM-VTON)
-3. **OOTDiffusion** — [levihsu/OOTDiffusion](https://huggingface.co/spaces/levihsu/OOTDiffusion)
+Yang bisa unlimited + realistis:
 
-## Run the proxy (this repo)
+1. Install Leffa di **PC/laptop ber-GPU** (`./setup_local_gpu.sh`)
+2. Jalankan proxy `server.py` di port **7861**
+3. Di LemariFit (APK/web) → **AI Lokal** → isi `http://IP-PC:7861`
 
-```bash
-pip install -r services/vton/requirements.txt
-python3 services/vton/server.py
-# listens on :7861 — Express proxies /api/vton/*
-```
-
-Optional: set `HF_TOKEN` in the environment for higher ZeroGPU quota on Hugging Face Spaces.
-
-## Local GPU install (optional)
+## Proxy (selalu jalan di mesin GPU)
 
 ```bash
-./services/vton/setup_local_gpu.sh
-# then:
-#   cd services/vton/Leffa && source .venv/bin/activate && python app.py
-#   LEFFA_LOCAL_URL=http://127.0.0.1:7860 python3 services/vton/server.py
+pip install -r requirements.txt
+# pakai Leffa lokal:
+LEFFA_LOCAL_URL=http://127.0.0.1:7860 python3 server.py
+# atau fallback ke HF Spaces ZeroGPU (ada kuota harian):
+python3 server.py
 ```
 
-This Cloud Agent VM has **no NVIDIA GPU**, so production generate uses the free HF Spaces ZeroGPU path.
+Fallback otomatis: **Leffa → IDM-VTON → OOTDiffusion**.
+
+## Install Leffa di GPU lokal
+
+```bash
+./setup_local_gpu.sh
+```
+
+Atau Docker (butuh nvidia-container-toolkit):
+
+```bash
+git clone --depth 1 https://github.com/franciszzj/Leffa.git
+docker compose up --build
+```
+
+Lihat juga `/LOCAL_GPU.md` di root repo.

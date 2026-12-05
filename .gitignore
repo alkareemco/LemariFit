@@ -6,3 +6,8 @@ coverage/
 *.log
 .env*
 !.env.example
+
+# Local GPU open-source VTON checkout + weights (cloned by setup_local_gpu.sh)
+services/vton/Leffa/
+services/vton/**/ckpts/
+services/vton/**/.venv/
