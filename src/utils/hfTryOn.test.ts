@@ -6,6 +6,7 @@ import {
   extractGradioSseError,
   extractGradioSseOutputUrl,
   formatFriendlyHfError,
+  isZeroGpuQuotaError,
 } from './hfTryOn';
 import type { WardrobeItem } from '../types/wardrobe';
 
@@ -140,6 +141,8 @@ test('extractGradioSseError unwraps JSON errors and formatFriendlyHfError produc
   const friendly = formatFriendlyHfError(extracted ?? '');
   assert.equal(friendly.includes('{'), false);
   assert.ok(friendly.includes('ZeroGPU'));
-  assert.ok(friendly.includes('Local Neural AI'));
+  assert.ok(friendly.includes('Unlimited'));
+  assert.equal(isZeroGpuQuotaError(extracted ?? ''), true);
+  assert.equal(isZeroGpuQuotaError('Temporary 503 queue busy'), false);
 });
 

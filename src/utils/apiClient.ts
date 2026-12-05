@@ -3,8 +3,19 @@ import { downscaleDataUrl, splitDataUrl } from './imageUtils';
 import { renderHfGenerativeTryOn } from './hfTryOn';
 import { renderLocalPoseTryOn } from './localBodyTryOn';
 import { renderStudioTryOnComposite } from './studioComposite';
+import { buildTryOnCacheKey } from './wardrobeRules';
 
 export type TryOnVisualMode = 'hf-diffusion' | 'local-pose' | 'studio-board';
+
+const tryOnVisualCache = new Map<
+  string,
+  {
+    generatedImageUrl: string | null;
+    tryOnImageError: string | null;
+    isCompositeFallback: boolean;
+    visualSource: 'hf-diffusion' | 'local-pose' | 'studio-board';
+  }
+>();
 
 export interface ScanApiResult {
   item_name?: string;
@@ -319,15 +330,38 @@ async function buildLocalVisualResult(
   isCompositeFallback: boolean;
   visualSource: 'hf-diffusion' | 'local-pose' | 'studio-board';
 }> {
+  const cacheKey = buildTryOnCacheKey(profile, items, visualMode);
+  const cached = tryOnVisualCache.get(cacheKey);
+  if (cached && cached.generatedImageUrl && (cached.visualSource === visualMode || visualMode === 'local-pose' || visualMode === 'studio-board')) {
+    onProgress?.('Memuat hasil tersimpan (hemat kuota)...');
+    return cached;
+  }
+
+  const rememberResult = (res: {
+    generatedImageUrl: string | null;
+    tryOnImageError: string | null;
+    isCompositeFallback: boolean;
+    visualSource: 'hf-diffusion' | 'local-pose' | 'studio-board';
+  }) => {
+    if (res.generatedImageUrl) {
+      if (tryOnVisualCache.size >= 24) {
+        const oldestKey = tryOnVisualCache.keys().next().value;
+        if (oldestKey) tryOnVisualCache.delete(oldestKey);
+      }
+      tryOnVisualCache.set(cacheKey, res);
+    }
+    return res;
+  };
+
   if (visualMode === 'studio-board') {
     onProgress?.('Composing 3:4 Studio Fit Board on device...');
     const boardUrl = await renderStudioTryOnComposite(profile, items, critique);
-    return {
+    return rememberResult({
       generatedImageUrl: boardUrl,
       tryOnImageError: null,
       isCompositeFallback: true,
       visualSource: 'studio-board',
-    };
+    });
   }
 
   let hfFallbackReason: string | null = null;
@@ -336,39 +370,39 @@ async function buildLocalVisualResult(
       const itemSummary = items.map((i) => i.name).slice(0, 3).join(', ');
       onProgress?.(`Menghubungkan Qwen & HF AI untuk ${itemSummary}...`);
       const hfResult = await renderHfGenerativeTryOn(profile, items, onProgress);
-      return {
+      return rememberResult({
         generatedImageUrl: hfResult.imageUrl,
         tryOnImageError: hfResult.notice,
         isCompositeFallback: false,
         visualSource: 'hf-diffusion',
-      };
+      });
     } catch (err) {
       hfFallbackReason =
-        err instanceof Error ? err.message : 'HuggingFace Try-On queue unavailable.';
+        err instanceof Error ? err.message : 'Server cloud sedang penuh — dialihkan ke Local Neural AI (Unlimited).';
     }
   }
 
-  onProgress?.('Running Local Neural AI (U2-Net 4.4MB + MediaPipe Pose)...');
+  onProgress?.('Menjalankan Local Neural AI (Unlimited, tanpa kuota)...');
   const poseResult = await renderLocalPoseTryOn(profile, items, { onProgress });
   if (poseResult.imageUrl && poseResult.poseDetected) {
-    return {
+    return rememberResult({
       generatedImageUrl: poseResult.imageUrl,
       tryOnImageError: hfFallbackReason || null,
       isCompositeFallback: false,
       visualSource: 'local-pose',
-    };
+    });
   }
 
   // Automatic fallback to Studio Fit Board if photo had no clear full-body pose
   const boardUrl = await renderStudioTryOnComposite(profile, items, critique);
-  return {
+  return rememberResult({
     generatedImageUrl: boardUrl,
     tryOnImageError:
       hfFallbackReason ||
       'No full-body pose detected in portrait — rendered Studio Fit Board instead.',
     isCompositeFallback: true,
     visualSource: 'studio-board',
-  };
+  });
 }
 
 async function tryOnViaDirectGeminiRest(

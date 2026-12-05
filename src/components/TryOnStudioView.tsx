@@ -522,40 +522,52 @@ export function TryOnStudioView({
             )}
           </div>
 
-          <div className="mt-4 grid grid-cols-3 gap-1.5 rounded-2xl border border-gray-200 bg-[#FAFAFA] p-1">
-            <button
-              type="button"
-              onClick={() => setVisualMode('hf-diffusion')}
-              className={`min-h-[40px] rounded-xl px-2 py-2 text-[11px] font-semibold transition-colors ${
-                visualMode === 'hf-diffusion'
-                  ? 'bg-gray-900 text-white'
-                  : 'text-gray-600 hover:text-gray-900'
-              }`}
-            >
-              Qwen &amp; HF AI
-            </button>
-            <button
-              type="button"
-              onClick={() => setVisualMode('local-pose')}
-              className={`min-h-[40px] rounded-xl px-2 py-2 text-[11px] font-semibold transition-colors ${
-                visualMode === 'local-pose'
-                  ? 'bg-gray-900 text-white'
-                  : 'text-gray-600 hover:text-gray-900'
-              }`}
-            >
-              Local Neural AI
-            </button>
-            <button
-              type="button"
-              onClick={() => setVisualMode('studio-board')}
-              className={`min-h-[40px] rounded-xl px-2 py-2 text-[11px] font-semibold transition-colors ${
-                visualMode === 'studio-board'
-                  ? 'bg-gray-900 text-white'
-                  : 'text-gray-600 hover:text-gray-900'
-              }`}
-            >
-              Studio Board
-            </button>
+          <div className="mt-4 space-y-1.5">
+            <div className="grid grid-cols-3 gap-1.5 rounded-2xl border border-gray-200 bg-[#FAFAFA] p-1">
+              <button
+                type="button"
+                onClick={() => setVisualMode('hf-diffusion')}
+                className={`min-h-[42px] rounded-xl px-2 py-1.5 text-[11px] font-semibold leading-tight transition-colors ${
+                  visualMode === 'hf-diffusion'
+                    ? 'bg-gray-900 text-white'
+                    : 'text-gray-600 hover:text-gray-900'
+                }`}
+              >
+                <span className="block">Qwen &amp; HF AI</span>
+                <span className="block text-[9px] font-normal opacity-75">Hemat Kuota</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setVisualMode('local-pose')}
+                className={`min-h-[42px] rounded-xl px-2 py-1.5 text-[11px] font-semibold leading-tight transition-colors ${
+                  visualMode === 'local-pose'
+                    ? 'bg-gray-900 text-white'
+                    : 'text-gray-600 hover:text-gray-900'
+                }`}
+              >
+                <span className="block">Local Neural AI</span>
+                <span className="block text-[9px] font-normal opacity-75">Unlimited</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setVisualMode('studio-board')}
+                className={`min-h-[42px] rounded-xl px-2 py-1.5 text-[11px] font-semibold leading-tight transition-colors ${
+                  visualMode === 'studio-board'
+                    ? 'bg-gray-900 text-white'
+                    : 'text-gray-600 hover:text-gray-900'
+                }`}
+              >
+                <span className="block">Studio Board</span>
+                <span className="block text-[9px] font-normal opacity-75">Unlimited</span>
+              </button>
+            </div>
+            <p className="px-1 text-[11px] text-gray-500">
+              {visualMode === 'hf-diffusion'
+                ? '1-Pass 4-step cloud Qwen AI hemat kuota · otomatis pindah ke Local Unlimited jika kuota IP habis.'
+                : visualMode === 'local-pose'
+                  ? 'Berjalan 100% di perangkat (U2-Net + MediaPipe) · Unlimited tanpa batas kuota harian.'
+                  : 'Kolase Studio Fit Board instan · Unlimited tanpa internet maupun kuota.'}
+            </p>
           </div>
 
           <button

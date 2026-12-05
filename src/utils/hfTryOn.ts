@@ -64,7 +64,7 @@ function describeGarmentSlot(item: WardrobeItem, hasInnerAndOuter: boolean): str
   if (item.isHijabOrHeadwear || (item.locker === 'modest' && !item.isOnePiece)) {
     const isHijab = isHijabSubCategoryOrLabel(`${item.name} ${item.subCategory}`);
     if (isHijab) {
-      return `hijab/scarf: exact ${base}, draped neatly covering hair, ears, and neck matching Image reference color, pattern, and fabric`;
+      return `hijab/scarf: exact ${base}, wrapped neatly around the head covering hair, ears, chin-line, and neck completely down onto the collarbones matching Image reference color, pattern, and fabric`;
     }
     return `headwear: exact ${base}, worn naturally on the head matching Image reference color, shape, and texture`;
   }
@@ -88,6 +88,16 @@ function describeGarmentSlot(item: WardrobeItem, hasInnerAndOuter: boolean): str
     return `footwear: ${base}, worn cleanly on both feet standing on the floor`;
   }
   return `accessory: ${base}, integrated naturally with realistic strap and lighting`;
+}
+
+export function isZeroGpuQuotaError(rawMessage: string): boolean {
+  const lower = rawMessage.toLowerCase();
+  return (
+    lower.includes('zerogpu quota') ||
+    lower.includes('exceeded your zerogpu') ||
+    lower.includes('0s left') ||
+    (lower.includes('429') && lower.includes('quota'))
+  );
 }
 
 export function buildQwenOutfitPrompt(items: WardrobeItem[]): {
@@ -235,29 +245,42 @@ export function extractGradioSseError(sseText: string): string | null {
   return null;
 }
 
+const KWAI_KOLORS_HOST = 'https://kwai-kolors-kolors-virtual-try-on.hf.space';
+let clientZeroGpuCooldownUntil = 0;
+
+function isClientZeroGpuOnCooldown(): boolean {
+  return Date.now() < clientZeroGpuCooldownUntil;
+}
+
+function markClientZeroGpuQuotaHit(): void {
+  // Pause direct client ZeroGPU requests for 5 minutes so we don't burn 45s cascading against blocked IP
+  clientZeroGpuCooldownUntil = Date.now() + 5 * 60 * 1000;
+}
+
 export function formatFriendlyHfError(rawMessage: string): string {
   const clean = unwrapJsonErrorString(rawMessage).replace(/\s+/g, ' ').trim();
   const lower = clean.toLowerCase();
 
-  if (lower.includes('zerogpu quota') || lower.includes('exceeded your zerogpu')) {
-    return 'Kuota antrean gratis HuggingFace ZeroGPU di IP ini sedang habis — dialihkan ke Local Neural AI (U2-Net + Pose).';
+  if (isZeroGpuQuotaError(lower)) {
+    return 'Kuota harian gratis server HuggingFace ZeroGPU habis — otomatis dialihkan ke Local Neural AI (Unlimited, tanpa kuota).';
   }
   if (lower.includes('401') || lower.includes('unauthorized') || lower.includes('invalid token')) {
-    return 'Token HuggingFace tidak valid — dialihkan ke Local Neural AI (U2-Net + Pose).';
+    return 'Token HuggingFace tidak valid — dialihkan ke Local Neural AI (Unlimited).';
   }
   if (
     lower.includes('queue') ||
     lower.includes('busy') ||
+    lower.includes('too many users') ||
     lower.includes('timed out') ||
     lower.includes('abort') ||
     lower.includes('503')
   ) {
-    return 'Server HuggingFace sedang penuh atau sibuk — dialihkan ke Local Neural AI (U2-Net + Pose).';
+    return 'Antrean GPU cloud sedang penuh — otomatis dialihkan ke Local Neural AI (Unlimited).';
   }
   if (!clean) {
-    return 'Server HuggingFace sedang sibuk — dialihkan ke Local Neural AI (U2-Net + Pose).';
+    return 'Server cloud sedang penuh — otomatis dialihkan ke Local Neural AI (Unlimited).';
   }
-  return `Server HuggingFace belum merespons (${clean}) — dialihkan ke Local Neural AI (U2-Net + Pose).`;
+  return `Server cloud belum merespons (${clean}) — otomatis dialihkan ke Local Neural AI (Unlimited).`;
 }
 
 function getHfHeaders(): Record<string, string> {
@@ -274,7 +297,7 @@ function getApiBaseUrl(): string {
 
 async function srcToBlobWithSize(
   src: string,
-  maxDim: number = 1024,
+  maxDim: number = 768,
   preferCleanBackground: boolean = false,
 ): Promise<{ blob: Blob; width: number; height: number }> {
   if (typeof document === 'undefined' || typeof Image === 'undefined') {
@@ -314,7 +337,7 @@ async function srcToBlobWithSize(
     canvas.toBlob(
       (b) => (b ? resolve(b) : reject(new Error('Failed encoding image blob'))),
       'image/jpeg',
-      0.9,
+      0.88,
     );
   });
 
@@ -404,8 +427,8 @@ async function callQwenAet256Host(
   personBlob: Blob,
   garmentBlobs: Blob[],
   prompt: string,
-  steps: number = 6,
-  timeoutMs: number = 55000,
+  steps: number = 4,
+  timeoutMs: number = 48000,
 ): Promise<string> {
   if (garmentBlobs.length === 0) {
     throw new Error('Qwen Rapid AIO requires at least one reference garment.');
@@ -472,7 +495,7 @@ async function callQwenAet256Host(
 
 function snapDimTo32(val: number, fallback: number): number {
   const safe = Number.isFinite(val) && val > 0 ? val : fallback;
-  const clamped = Math.max(512, Math.min(1280, safe));
+  const clamped = Math.max(512, Math.min(1024, safe));
   return Math.round(clamped / 32) * 32;
 }
 
@@ -480,8 +503,8 @@ async function callQwenTurboLightningHost(
   personBlob: Blob,
   garmentBlobs: Blob[],
   prompt: string,
-  steps: number = 6,
-  timeoutMs: number = 55000,
+  steps: number = 4,
+  timeoutMs: number = 48000,
   targetSize: { width: number; height: number } = { width: 768, height: 1024 },
 ): Promise<string> {
   const uploaded = await Promise.all([
@@ -526,8 +549,8 @@ async function callQwenFastLorasHost(
   personBlob: Blob,
   garmentBlobs: Blob[],
   prompt: string,
-  steps: number = 6,
-  timeoutMs: number = 55000,
+  steps: number = 4,
+  timeoutMs: number = 48000,
 ): Promise<string> {
   const b64List = await Promise.all([personBlob, ...garmentBlobs].map((b) => blobToDataUrl(b)));
   const callRes = await fetch(`${QWEN_LORAS_FAST_HOST}/gradio_api/call/edit_image`, {
@@ -562,7 +585,7 @@ async function callQwenKulkasEditHost(
   personBlob: Blob,
   garmentBlob: Blob,
   prompt: string,
-  timeoutMs: number = 50000,
+  timeoutMs: number = 45000,
 ): Promise<string> {
   const [personFile, garmentFile] = await Promise.all([
     uploadGradioFile(QWEN_KULKAS_HOST, '/gradio_api/upload', '/gradio_api/file=', personBlob, 'person.jpg'),
@@ -576,7 +599,7 @@ async function callQwenKulkasEditHost(
       ...getHfHeaders(),
     },
     body: JSON.stringify({
-      data: [personFile, prompt, '', garmentFile, 0, true, 1, 4, true, 72, 1024, false, false],
+      data: [personFile, prompt, '', garmentFile, 0, true, 1, 4, true, 72, 768, false, false],
     }),
   });
 
@@ -597,6 +620,91 @@ async function callQwenKulkasEditHost(
   );
 }
 
+async function callKwaiKolorsHost(
+  personBlob: Blob,
+  garmentBlob: Blob,
+  timeoutMs: number = 45000,
+): Promise<string> {
+  const [personFile, garmentFile] = await Promise.all([
+    uploadGradioFile(KWAI_KOLORS_HOST, '/upload', '/file=', personBlob, 'person.jpg'),
+    uploadGradioFile(KWAI_KOLORS_HOST, '/upload', '/file=', garmentBlob, 'garment.jpg'),
+  ]);
+
+  const sessionHash = Math.random().toString(36).slice(2, 12);
+  const joinRes = await fetch(`${KWAI_KOLORS_HOST}/queue/join`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      data: [personFile, garmentFile, 0, true],
+      fn_index: 2,
+      session_hash: sessionHash,
+    }),
+  });
+
+  if (!joinRes.ok) {
+    throw new Error(`Kwai Kolors queue failed (${joinRes.status}).`);
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const streamRes = await fetch(`${KWAI_KOLORS_HOST}/queue/data?session_hash=${sessionHash}`, {
+      signal: controller.signal,
+    });
+    if (!streamRes.body) {
+      throw new Error('Kwai Kolors stream unavailable.');
+    }
+
+    const reader = streamRes.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split('\n');
+      buffer = lines.pop() ?? '';
+
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed.startsWith('data:')) continue;
+        try {
+          const msg = JSON.parse(trimmed.slice(5).trim()) as {
+            msg?: string;
+            log?: string;
+            output?: { data?: unknown[] };
+          };
+          if (msg.log && msg.log.toLowerCase().includes('too many users')) {
+            throw new Error('Kwai Kolors queue busy (Too many users)');
+          }
+          if (msg.msg === 'process_completed') {
+            const first = msg.output?.data?.[0] as { url?: string; path?: string } | string | undefined;
+            const outUrl =
+              typeof first === 'string'
+                ? first
+                : first?.url || (first?.path ? `${KWAI_KOLORS_HOST}/file=${first.path}` : null);
+            if (!outUrl) {
+              throw new Error(String(msg.output?.data?.[2] || 'Kwai Kolors queue busy'));
+            }
+            if (outUrl.startsWith('data:image/')) return outUrl;
+            const imgRes = await fetch(outUrl);
+            if (!imgRes.ok) throw new Error('Failed downloading Kwai Kolors output.');
+            return await blobToDataUrl(await imgRes.blob());
+          }
+        } catch (err) {
+          if (err instanceof Error && err.message.includes('Kwai Kolors')) throw err;
+        }
+      }
+    }
+
+    throw new Error('Kwai Kolors stream closed early.');
+  } finally {
+    controller.abort();
+    clearTimeout(timer);
+  }
+}
+
 async function callIdmVtonHost(
   host: string,
   personBlob: Blob,
@@ -609,7 +717,7 @@ async function callIdmVtonHost(
     timeoutMs?: number;
   } = {},
 ): Promise<string> {
-  const { maskBlob = null, autoMask = true, steps = 18, timeoutMs = 65000 } = options;
+  const { maskBlob = null, autoMask = true, steps = 16, timeoutMs = 55000 } = options;
 
   const [personFile, garmentFile, maskFile] = await Promise.all([
     uploadGradioFile(host, '/upload', '/file=', personBlob, 'person.jpg'),
@@ -652,7 +760,7 @@ async function callOotDiffusionHost(
   personBlob: Blob,
   garmentBlob: Blob,
   category: 'Upper-body' | 'Lower-body' | 'Dress',
-  timeoutMs: number = 65000,
+  timeoutMs: number = 55000,
 ): Promise<string> {
   const [personFile, garmentFile] = await Promise.all([
     uploadGradioFile(OOT_DIFFUSION_HOST, '/gradio_api/upload', '/gradio_api/file=', personBlob, 'person.jpg'),
@@ -666,7 +774,7 @@ async function callOotDiffusionHost(
       ...getHfHeaders(),
     },
     body: JSON.stringify({
-      data: [personFile, garmentFile, category, 1, 20, 2, -1],
+      data: [personFile, garmentFile, category, 1, 18, 2, -1],
     }),
   });
 
@@ -692,7 +800,7 @@ async function callServerHfRelay(
 ): Promise<string> {
   const baseUrl = getApiBaseUrl();
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 75000);
+  const timer = setTimeout(() => controller.abort(), 70000);
   try {
     const res = await fetch(`${baseUrl}/api/hf/tryon`, {
       method: 'POST',
@@ -776,74 +884,95 @@ async function runHfTryOnStepWithMirrors(
   onProgress?: (stage: string) => void,
 ): Promise<string> {
   const [personInfo, garmentInfo] = await Promise.all([
-    srcToBlobWithSize(personDataUrl, 1024),
-    srcToBlobWithSize(garmentUrl, 768, true),
+    srcToBlobWithSize(personDataUrl, 768),
+    srcToBlobWithSize(garmentUrl, 512, true),
   ]);
 
-  let lastError: Error = new Error('All HuggingFace ZeroGPU mirrors are busy right now.');
+  let lastError: Error = new Error('All cloud GPU mirrors are busy right now.');
 
-  if (category === 'Lower-body') {
-    // 1) Prefer OOTDiffusion for bottoms (fast ~14s native Lower-body parsing, zero manual mask distortion)
-    try {
-      return await callOotDiffusionHost(personInfo.blob, garmentInfo.blob, 'Lower-body', 65000);
-    } catch (err) {
-      lastError = err instanceof Error ? err : new Error(String(err));
-    }
-
-    // 2) Fallback to IDM-VTON mirrors with pixel-matched lower-body mask
-    const { detectPoseLayoutFromDataUrl } = await import('./localBodyTryOn');
-    const poseInfo = await detectPoseLayoutFromDataUrl(personDataUrl);
-    const maskBlob = await buildLowerBodyMaskBlob(
-      personInfo.width,
-      personInfo.height,
-      poseInfo.layout,
-      poseInfo.width,
-      poseInfo.height,
-    );
-
-    for (const host of IDM_VTON_HOSTS) {
+  if (!isClientZeroGpuOnCooldown()) {
+    if (category === 'Lower-body') {
       try {
-        onProgress?.(`Switching to HuggingFace mirror for ${garmentDesc}...`);
-        return await callIdmVtonHost(host, personInfo.blob, garmentInfo.blob, garmentDesc, {
-          maskBlob,
-          autoMask: false,
-          steps: 18,
-          timeoutMs: 65000,
-        });
+        return await callOotDiffusionHost(personInfo.blob, garmentInfo.blob, 'Lower-body', 55000);
       } catch (err) {
         lastError = err instanceof Error ? err : new Error(String(err));
+        if (isZeroGpuQuotaError(lastError.message)) markClientZeroGpuQuotaHit();
       }
-    }
-  } else {
-    // 1) Upper-body / Dress: try both IDM-VTON ZeroGPU mirrors first
-    for (let i = 0; i < IDM_VTON_HOSTS.length; i++) {
-      const host = IDM_VTON_HOSTS[i];
-      try {
-        if (i > 0) {
-          onProgress?.('Primary ZeroGPU busy — switching to backup HF Space...');
+
+      if (!isClientZeroGpuOnCooldown()) {
+        const { detectPoseLayoutFromDataUrl } = await import('./localBodyTryOn');
+        const poseInfo = await detectPoseLayoutFromDataUrl(personDataUrl);
+        const maskBlob = await buildLowerBodyMaskBlob(
+          personInfo.width,
+          personInfo.height,
+          poseInfo.layout,
+          poseInfo.width,
+          poseInfo.height,
+        );
+
+        for (const host of IDM_VTON_HOSTS) {
+          try {
+            onProgress?.(`Switching to cloud mirror for ${garmentDesc}...`);
+            return await callIdmVtonHost(host, personInfo.blob, garmentInfo.blob, garmentDesc, {
+              maskBlob,
+              autoMask: false,
+              steps: 16,
+              timeoutMs: 55000,
+            });
+          } catch (err) {
+            lastError = err instanceof Error ? err : new Error(String(err));
+            if (isZeroGpuQuotaError(lastError.message)) {
+              markClientZeroGpuQuotaHit();
+              break;
+            }
+          }
         }
-        return await callIdmVtonHost(host, personInfo.blob, garmentInfo.blob, garmentDesc, {
-          autoMask: true,
-          steps: 18,
-          timeoutMs: 65000,
-        });
-      } catch (err) {
-        lastError = err instanceof Error ? err : new Error(String(err));
+      }
+    } else {
+      for (let i = 0; i < IDM_VTON_HOSTS.length; i++) {
+        const host = IDM_VTON_HOSTS[i];
+        try {
+          if (i > 0) {
+            onProgress?.('Primary ZeroGPU busy — switching to backup HF Space...');
+          }
+          return await callIdmVtonHost(host, personInfo.blob, garmentInfo.blob, garmentDesc, {
+            autoMask: true,
+            steps: 16,
+            timeoutMs: 55000,
+          });
+        } catch (err) {
+          lastError = err instanceof Error ? err : new Error(String(err));
+          if (isZeroGpuQuotaError(lastError.message)) {
+            markClientZeroGpuQuotaHit();
+            break;
+          }
+        }
+      }
+
+      if (!isClientZeroGpuOnCooldown()) {
+        try {
+          onProgress?.('Switching to HuggingFace OOTDiffusion GPU...');
+          return await callOotDiffusionHost(personInfo.blob, garmentInfo.blob, category, 55000);
+        } catch (err) {
+          lastError = err instanceof Error ? err : new Error(String(err));
+          if (isZeroGpuQuotaError(lastError.message)) markClientZeroGpuQuotaHit();
+        }
       }
     }
+  }
 
-    // 2) Fallback to OOTDiffusion native Upper-body / Dress
+  // Try non-ZeroGPU Kwai-Kolors before falling back to server relay
+  if (category === 'Upper-body' || category === 'Dress') {
     try {
-      onProgress?.('Switching to HuggingFace OOTDiffusion GPU...');
-      return await callOotDiffusionHost(personInfo.blob, garmentInfo.blob, category, 65000);
+      onProgress?.('Mencoba cloud bebas-kuota (Kwai-Kolors)...');
+      return await callKwaiKolorsHost(personInfo.blob, garmentInfo.blob, 38000);
     } catch (err) {
       lastError = err instanceof Error ? err : new Error(String(err));
     }
   }
 
-  // 3) Final server-side IP relay fallback when running against Express /api server
   try {
-    onProgress?.('Retrying via server HuggingFace relay...');
+    onProgress?.('Dialihkan ke Server Cloud Relay...');
     const [personB64, garmentB64] = await Promise.all([
       blobToDataUrl(personInfo.blob),
       blobToDataUrl(garmentInfo.blob),
@@ -868,75 +997,82 @@ async function runQwenMirrors(
   stageLabel: string,
   onProgress?: (stage: string) => void,
 ): Promise<string> {
+  // Compact input dimensions cut ZeroGPU inference runtime & quota usage ~2x while preserving full-body framing
   const [personInfo, ...garmentInfos] = await Promise.all([
-    srcToBlobWithSize(personDataUrl, 1024),
-    ...garmentUrls.map((u) => srcToBlobWithSize(u, 768, true)),
+    srcToBlobWithSize(personDataUrl, 768),
+    ...garmentUrls.map((u) => srcToBlobWithSize(u, 512, true)),
   ]);
   const garmentBlobs = garmentInfos.map((g) => g.blob);
 
   let lastError: Error = new Error('Qwen-Image-Edit ZeroGPU queue busy.');
 
-  if (garmentBlobs.length > 0) {
-    try {
-      onProgress?.(`${stageLabel} (Qwen Rapid-AIO Full-Body)...`);
-      return await callQwenAet256Host(personInfo.blob, garmentBlobs, prompt, steps, 55000);
-    } catch (err) {
-      lastError = err instanceof Error ? err : new Error(String(err));
+  if (!isClientZeroGpuOnCooldown()) {
+    const attempts: Array<{ label: string; run: () => Promise<string> }> = [];
+    if (garmentBlobs.length > 0) {
+      attempts.push({
+        label: `${stageLabel} (Qwen Rapid-AIO 1-Pass)...`,
+        run: () => callQwenAet256Host(personInfo.blob, garmentBlobs, prompt, steps, 48000),
+      });
+      attempts.push({
+        label: `${stageLabel} (Qwen 2511 Turbo Mirror)...`,
+        run: () =>
+          callQwenTurboLightningHost(
+            personInfo.blob,
+            garmentBlobs,
+            prompt,
+            steps,
+            48000,
+            { width: personInfo.width, height: personInfo.height },
+          ),
+      });
+      if (garmentBlobs.length === 1) {
+        attempts.push({
+          label: `${stageLabel} (Qwen Identity-Lock Mirror)...`,
+          run: () => callQwenKulkasEditHost(personInfo.blob, garmentBlobs[0], prompt, 45000),
+        });
+      }
+      attempts.push({
+        label: `${stageLabel} (Qwen Studio Mirror)...`,
+        run: () => callQwenFastLorasHost(personInfo.blob, garmentBlobs, prompt, steps, 48000),
+      });
+    } else {
+      attempts.push({
+        label: `${stageLabel} (Qwen 2511 Turbo)...`,
+        run: () =>
+          callQwenTurboLightningHost(
+            personInfo.blob,
+            [],
+            prompt,
+            steps,
+            48000,
+            { width: personInfo.width, height: personInfo.height },
+          ),
+      });
+      attempts.push({
+        label: `${stageLabel} (Qwen Studio Mirror)...`,
+        run: () => callQwenFastLorasHost(personInfo.blob, [], prompt, steps, 48000),
+      });
     }
 
-    try {
-      onProgress?.(`${stageLabel} (Qwen 2511 Turbo Mirror)...`);
-      return await callQwenTurboLightningHost(
-        personInfo.blob,
-        garmentBlobs,
-        prompt,
-        steps,
-        55000,
-        { width: personInfo.width, height: personInfo.height },
-      );
-    } catch (err) {
-      lastError = err instanceof Error ? err : new Error(String(err));
-    }
-
-    if (garmentBlobs.length === 1) {
+    for (const attempt of attempts) {
       try {
-        onProgress?.(`${stageLabel} (Qwen Identity-Lock Mirror)...`);
-        return await callQwenKulkasEditHost(personInfo.blob, garmentBlobs[0], prompt, 50000);
+        onProgress?.(attempt.label);
+        return await attempt.run();
       } catch (err) {
         lastError = err instanceof Error ? err : new Error(String(err));
+        if (isZeroGpuQuotaError(lastError.message)) {
+          // Immediately break out of client-IP ZeroGPU mirrors and route to Server Relay IP
+          markClientZeroGpuQuotaHit();
+          break;
+        }
       }
     }
-
-    try {
-      onProgress?.(`${stageLabel} (Qwen Studio Mirror)...`);
-      return await callQwenFastLorasHost(personInfo.blob, garmentBlobs, prompt, steps, 55000);
-    } catch (err) {
-      lastError = err instanceof Error ? err : new Error(String(err));
-    }
   } else {
-    try {
-      onProgress?.(`${stageLabel} (Qwen 2511 Turbo)...`);
-      return await callQwenTurboLightningHost(
-        personInfo.blob,
-        [],
-        prompt,
-        steps,
-        55000,
-        { width: personInfo.width, height: personInfo.height },
-      );
-    } catch (err) {
-      lastError = err instanceof Error ? err : new Error(String(err));
-    }
-    try {
-      onProgress?.(`${stageLabel} (Qwen Studio Mirror)...`);
-      return await callQwenFastLorasHost(personInfo.blob, [], prompt, steps, 55000);
-    } catch (err) {
-      lastError = err instanceof Error ? err : new Error(String(err));
-    }
+    lastError = new Error('You have exceeded your ZeroGPU quota on this device IP.');
   }
 
   try {
-    onProgress?.(`${stageLabel} (Server Qwen Relay)...`);
+    onProgress?.(`${stageLabel} (Server Cloud Relay)...`);
     const [personB64, ...garmentB64s] = await Promise.all([
       blobToDataUrl(personInfo.blob),
       ...garmentBlobs.map((b) => blobToDataUrl(b)),
@@ -952,181 +1088,90 @@ async function runQwenMirrors(
   }
 }
 
-function isHeadwearSlot(item: WardrobeItem): boolean {
-  return Boolean(item.isHijabOrHeadwear || (item.locker === 'modest' && !item.isOnePiece));
-}
-
 export async function renderHfGenerativeTryOn(
   profile: BodyProfile,
   items: WardrobeItem[],
   onProgress?: (stage: string) => void,
 ): Promise<HfGenerativeResult> {
-  // 2-Stage Pipeline when headwear/hijab is also chosen; 1-Stage when only body items are chosen
-  const headwearItem = items.find(isHeadwearSlot) ?? null;
-  const bodyItems = items.filter((i) => i.id !== headwearItem?.id);
+  // Unified 1-Pass 4-Step Qwen Economy Pipeline: merges all chosen slots (incl. hijab/headwear)
+  // into a single 4-step GPU call (~4-5x lower ZeroGPU quota consumption than the old 2-stage flow).
+  const { photoItems, prompt } = buildQwenOutfitPrompt(items);
+  const summaryLabel = items.map((i) => i.name).slice(0, 3).join(', ');
 
   let qwenFailure: Error | null = null;
-  let currentDataUrl = profile.photoDataUrl;
-  let stage1Succeeded = bodyItems.length === 0;
-
-  if (bodyItems.length > 0) {
-    const { photoItems, prompt } = buildQwenOutfitPrompt(bodyItems);
-    const bodyLabel = bodyItems.map((i) => i.name).slice(0, 3).join(', ');
-    const stagePrefix = headwearItem?.imageUrl ? 'Tahap 1/2' : 'Tahap 1/1';
+  if (photoItems.length > 0) {
     try {
-      currentDataUrl = await runQwenMirrors(
-        currentDataUrl,
+      const generatedUrl = await runQwenMirrors(
+        profile.photoDataUrl,
         photoItems.map((i) => i.imageUrl!),
         prompt,
-        6,
-        `${stagePrefix}: Memadukan ${bodyLabel}`,
+        4,
+        `Memadukan ${summaryLabel}`,
         onProgress,
       );
-      stage1Succeeded = true;
+      return { imageUrl: generatedUrl, notice: null };
     } catch (err) {
       qwenFailure = err instanceof Error ? err : new Error(String(err));
     }
   }
 
-  if (stage1Succeeded && headwearItem?.imageUrl) {
-    const hexTag = /^#[0-9A-Fa-f]{6}$/.test(headwearItem.colorHex)
-      ? ` exact shade ${headwearItem.colorHex}`
-      : '';
-    const isHijab = isHijabSubCategoryOrLabel(`${headwearItem.name} ${headwearItem.subCategory}`);
-    const stagePrefix = bodyItems.length > 0 ? 'Tahap 2/2' : 'Tahap 1/1';
-    const headwearPrompt = isHijab
-      ? [
-          'Keep the exact full-body head-to-toe camera distance, wide composition, zoom level, pose, face, expression, ALL worn tops, outerwear, pants/skirt, shoes, accessories, and original background from Image 1 completely unchanged — DO NOT zoom in or crop to a close-up portrait.',
-          `Modify ONLY the head hair/ears/neck area to drape the EXACT ${headwearItem.colorPalette}${hexTag} ${headwearItem.materialPattern} ${headwearItem.subCategory} shown in Image 2 neatly and naturally.`,
-          'Preserve the entire full-body outfit from shoulders down to feet identical to Image 1.',
-        ].join(' ')
-      : [
-          'Keep the exact full-body head-to-toe camera distance, wide composition, zoom level, pose, face, ALL worn tops, outerwear, pants/skirt, shoes, and original background from Image 1 completely unchanged — DO NOT zoom in or crop to a close-up portrait.',
-          `Place ONLY the EXACT ${headwearItem.colorPalette}${hexTag} ${headwearItem.materialPattern} ${headwearItem.subCategory} shown in Image 2 naturally on top of the head.`,
-          'Preserve the entire full-body outfit from shoulders down to feet identical to Image 1.',
-        ].join(' ');
+  // If ZeroGPU quota is exhausted on BOTH client IP & relay, try non-ZeroGPU Kwai-Kolors once,
+  // otherwise immediately exit cleanly into unlimited Local Neural AI without waiting 60s on blocked mirrors.
+  const primaryGarment =
+    items.find((i) => i.locker === 'outerwear' || (i.locker === 'modest' && i.isOnePiece)) ??
+    items.find((i) => i.locker === 'tops') ??
+    items.find((i) => i.locker === 'bottoms') ??
+    null;
 
-    try {
-      currentDataUrl = await runQwenMirrors(
-        currentDataUrl,
-        [headwearItem.imageUrl],
-        headwearPrompt,
-        8,
-        `${stagePrefix}: Mengunci ${headwearItem.name}`,
-        onProgress,
-      );
-      return { imageUrl: currentDataUrl, notice: null };
-    } catch {
-      if (bodyItems.length > 0) {
+  if (qwenFailure && isZeroGpuQuotaError(qwenFailure.message)) {
+    if (primaryGarment?.imageUrl && primaryGarment.locker !== 'bottoms') {
+      try {
+        onProgress?.('Kuota ZeroGPU habis — mencoba cloud bebas-kuota (Kwai-Kolors)...');
+        const [pInfo, gInfo] = await Promise.all([
+          srcToBlobWithSize(profile.photoDataUrl, 768),
+          srcToBlobWithSize(primaryGarment.imageUrl, 512, true),
+        ]);
+        const kolorsUrl = await callKwaiKolorsHost(pInfo.blob, gInfo.blob, 36000);
         return {
-          imageUrl: currentDataUrl,
-          notice: `Outfit badan sudah dipadukan Qwen AI; ${headwearItem.name} dilewati karena antrean tahap ke-2 penuh.`,
+          imageUrl: kolorsUrl,
+          notice: `Hasil dirender lewat server bebas-kuota Kwai-Kolors (${primaryGarment.name}).`,
         };
+      } catch {
+        // Fall cleanly to unlimited Local Neural AI
       }
     }
+    throw new Error(formatFriendlyHfError(qwenFailure.message));
   }
 
-  if (stage1Succeeded && currentDataUrl !== profile.photoDataUrl) {
-    return { imageUrl: currentDataUrl, notice: null };
-  }
-
-  // Fallback: Pixel-faithful IDM-VTON (inner tee -> outer/jacket) + OOTDiffusion (bottoms)
+  // Fallback for non-quota Qwen errors: VTON node (Upper -> Bottom) + non-ZeroGPU mirror
   const topItem = items.find((i) => i.locker === 'tops') ?? null;
-  const outerItem = items.find((i) => i.locker === 'outerwear' || (i.locker === 'modest' && i.isOnePiece)) ?? null;
+  const outerItem =
+    items.find((i) => i.locker === 'outerwear' || (i.locker === 'modest' && i.isOnePiece)) ?? null;
   const bottomItem = outerItem?.isOnePiece ? null : items.find((i) => i.locker === 'bottoms') ?? null;
 
-  if (!topItem?.imageUrl && !outerItem?.imageUrl && !bottomItem?.imageUrl) {
+  const firstTarget = topItem ?? outerItem ?? bottomItem;
+  if (!firstTarget?.imageUrl) {
     throw new Error(formatFriendlyHfError(qwenFailure?.message || ''));
   }
 
-  let fallbackUrl = profile.photoDataUrl;
-  let generatedClothing = false;
+  const category =
+    firstTarget.locker === 'bottoms'
+      ? 'Lower-body'
+      : firstTarget.isOnePiece
+        ? 'Dress'
+        : 'Upper-body';
 
-  if (topItem?.imageUrl) {
-    onProgress?.(`VTON Node: Mengganti kaos dalam (${topItem.name})...`);
-    fallbackUrl = await runHfTryOnStepWithMirrors(
-      fallbackUrl,
-      topItem.imageUrl,
-      'Upper-body',
-      `${topItem.colorPalette} ${topItem.subCategory} ${topItem.name}`,
-      onProgress,
-    );
-    generatedClothing = true;
-  }
-
-  if (outerItem?.imageUrl) {
-    if (topItem?.imageUrl) {
-      // Layer outerwear OPEN over the dark/colored inner tee via dedicated Qwen pass
-      try {
-        fallbackUrl = await runQwenMirrors(
-          fallbackUrl,
-          [outerItem.imageUrl],
-          `Strictly keep the exact ${topItem.colorPalette} (${topItem.colorHex}) inner shirt from Image 1 clearly visible at the neckline and chest! Layer the ${outerItem.colorPalette} ${outerItem.subCategory} from Image 2 worn OPEN/UNZIPPED over it.`,
-          6,
-          `VTON Node: Melapisi ${outerItem.name} di atas ${topItem.name}`,
-          onProgress,
-        );
-        generatedClothing = true;
-      } catch {
-        // Keep exact inner tee if open-layer pass busy
-      }
-    } else {
-      onProgress?.(`VTON Node: Generating ${outerItem.name}...`);
-      const category = outerItem.isOnePiece ? 'Dress' : 'Upper-body';
-      fallbackUrl = await runHfTryOnStepWithMirrors(
-        fallbackUrl,
-        outerItem.imageUrl,
-        category,
-        `${outerItem.colorPalette} ${outerItem.subCategory} ${outerItem.name}`,
-        onProgress,
-      );
-      generatedClothing = true;
-    }
-  }
-
-  if (bottomItem?.imageUrl) {
-    onProgress?.(`VTON Node: Fitting ${bottomItem.name}...`);
-    try {
-      fallbackUrl = await runHfTryOnStepWithMirrors(
-        fallbackUrl,
-        bottomItem.imageUrl,
-        'Lower-body',
-        `${bottomItem.colorPalette} ${bottomItem.subCategory} ${bottomItem.name}`,
-        onProgress,
-      );
-      generatedClothing = true;
-    } catch (err) {
-      if (!generatedClothing) {
-        throw err instanceof Error ? err : new Error(formatFriendlyHfError(String(err)));
-      }
-    }
-  }
-
-  let headwearBlended = !headwearItem;
-  if (headwearItem?.imageUrl) {
-    const isHijab = isHijabSubCategoryOrLabel(`${headwearItem.name} ${headwearItem.subCategory}`);
-    const fallbackHeadwearPrompt = isHijab
-      ? `Strictly preserve Image 1 clothes, face, and original background. Wrap ONLY the hair, ears, and neck with the EXACT ${headwearItem.colorPalette} (${headwearItem.colorHex}) ${headwearItem.materialPattern} ${headwearItem.subCategory} from Image 2.`
-      : `Strictly preserve Image 1 clothes, face, and original background. Wear ONLY the EXACT ${headwearItem.colorPalette} (${headwearItem.colorHex}) ${headwearItem.subCategory} from Image 2 naturally on the head.`;
-    try {
-      fallbackUrl = await runQwenMirrors(
-        fallbackUrl,
-        [headwearItem.imageUrl],
-        fallbackHeadwearPrompt,
-        8,
-        `VTON Node: Mengunci ${headwearItem.name}`,
-        onProgress,
-      );
-      headwearBlended = true;
-    } catch {
-      headwearBlended = false;
-    }
-  }
+  onProgress?.(`VTON Mirror: Memadukan ${firstTarget.name}...`);
+  const fallbackUrl = await runHfTryOnStepWithMirrors(
+    profile.photoDataUrl,
+    firstTarget.imageUrl,
+    category,
+    `${firstTarget.colorPalette} ${firstTarget.subCategory} ${firstTarget.name}`,
+    onProgress,
+  );
 
   return {
     imageUrl: fallbackUrl,
-    notice: !headwearBlended && headwearItem
-      ? `Atasan & bawahan sudah dipadukan AI; ${headwearItem.name} dilewati karena antrean Qwen penuh.`
-      : null,
+    notice: null,
   };
 }

@@ -135,17 +135,17 @@ export function computeBodyAnchorLayout(
   const faceCy = eyeMid.y * 0.42 + mouthMidY * 0.58;
   const neckTopY = Math.max(mouthMidY + headHeight * 0.16, shoulderMid.y - torsoHeight * 0.14);
 
-  const footBaseW = Math.max(shoulderSpan * 0.28, dist2D(la.x, la.y, lf.x, lf.y) * 1.1);
-  const footBaseH = footBaseW * 0.68;
+  const footBaseW = Math.max(shoulderSpan * 0.22, dist2D(la.x, la.y, lf.x, lf.y) * 0.92);
+  const footBaseH = footBaseW * 0.62;
 
-  const waistTopY = hipMid.y - torsoHeight * 0.16;
-  const hemBottomY = Math.max(la.y, ra.y) + shoulderSpan * 0.06;
-  const fullBottomH = Math.max(legHeight * 1.08, hemBottomY - waistTopY);
+  const waistTopY = hipMid.y - torsoHeight * 0.14;
+  const hemBottomY = Math.max(la.y, ra.y) + shoulderSpan * 0.11;
+  const fullBottomH = Math.max(legHeight * 1.12, hemBottomY - waistTopY);
 
-  // Natural crown-to-collarbone hijab dimensions (avoids tall cone/balloon top)
+  // Natural crown-to-clavicle hijab wrap framing forehead, cheeks, chin, and neck cleanly
   const crownTopY = eyeMid.y - headHeight * 0.62;
-  const drapeBottomY = shoulderMid.y + torsoHeight * 0.14;
-  const hijabH = Math.max(headHeight * 1.78, drapeBottomY - crownTopY);
+  const drapeBottomY = shoulderMid.y + torsoHeight * 0.04;
+  const hijabH = Math.max(headHeight * 1.66, drapeBottomY - crownTopY);
   const hijabCy = (crownTopY + drapeBottomY) / 2;
 
   const rightArmLen = Math.max(torsoHeight * 0.85, dist2D(rs.x, rs.y, rw.x, rw.y));
@@ -182,36 +182,36 @@ export function computeBodyAnchorLayout(
     },
     top: {
       cx: shoulderMid.x * 0.55 + hipMid.x * 0.45,
-      cy: shoulderMid.y + torsoHeight * 0.44,
-      width: shoulderSpan * 1.24,
-      height: torsoHeight * 1.22,
+      cy: shoulderMid.y + torsoHeight * 0.46,
+      width: shoulderSpan * 1.38,
+      height: torsoHeight * 1.2,
       angle: torsoAngle,
     },
     outerwear: {
       cx: shoulderMid.x * 0.55 + hipMid.x * 0.45,
-      cy: shoulderMid.y + torsoHeight * 0.43,
-      width: shoulderSpan * 1.32,
-      height: torsoHeight * 1.28,
+      cy: shoulderMid.y + torsoHeight * 0.46,
+      width: shoulderSpan * 1.44,
+      height: torsoHeight * 1.26,
       angle: torsoAngle,
     },
     onePiece: {
       cx: shoulderMid.x * 0.4 + hipMid.x * 0.35 + ankleMid.x * 0.25,
       cy: (shoulderMid.y + ankleMid.y) / 2 + torsoHeight * 0.04,
-      width: Math.max(shoulderSpan * 1.55, hipSpan * 2.05),
-      height: torsoHeight * 0.96 + legHeight * 1.02,
+      width: Math.max(shoulderSpan * 1.64, hipSpan * 2.1),
+      height: torsoHeight * 0.98 + legHeight * 1.04,
       angle: torsoAngle * 0.5,
     },
     bottoms: {
-      cx: hipMid.x * 0.58 + ankleMid.x * 0.42,
+      cx: hipMid.x * 0.55 + ankleMid.x * 0.45,
       cy: waistTopY + fullBottomH * 0.5,
-      width: Math.max(hipSpan * 1.84, shoulderSpan * 1.16),
+      width: Math.max(hipSpan * 2.02, shoulderSpan * 1.28),
       height: fullBottomH,
       angle: clampAngle(Math.atan2(ankleMid.x - hipMid.x, ankleMid.y - hipMid.y) * -0.45, 0.2),
     },
     hijab: {
       cx: faceCx,
       cy: hijabCy,
-      width: headWidth * 1.46,
+      width: headWidth * 1.42,
       height: hijabH,
       angle: eyeAngle * 0.45,
     },
@@ -230,24 +230,24 @@ export function computeBodyAnchorLayout(
       angle: eyeAngle,
     },
     leftFoot: {
-      cx: la.x * 0.5 + lf.x * 0.5,
-      cy: la.y * 0.42 + lf.y * 0.58,
-      width: footBaseW * 0.94,
-      height: footBaseH * 0.94,
+      cx: la.x * 0.45 + lf.x * 0.55,
+      cy: la.y * 0.36 + lf.y * 0.64,
+      width: footBaseW * 0.78,
+      height: footBaseH * 0.78,
       angle: 0.04,
     },
     rightFoot: {
-      cx: ra.x * 0.5 + rf.x * 0.5,
-      cy: ra.y * 0.42 + rf.y * 0.58,
-      width: footBaseW * 0.94,
-      height: footBaseH * 0.94,
+      cx: ra.x * 0.45 + rf.x * 0.55,
+      cy: ra.y * 0.36 + rf.y * 0.64,
+      width: footBaseW * 0.78,
+      height: footBaseH * 0.78,
       angle: -0.04,
     },
     bag: {
       cx: Math.min(canvasWidth * 0.85, Math.max(lh.x, rh.x) + shoulderSpan * 0.14),
       cy: hipMid.y + torsoHeight * 0.02,
-      width: shoulderSpan * 0.58,
-      height: shoulderSpan * 0.46,
+      width: shoulderSpan * 0.54,
+      height: shoulderSpan * 0.44,
       angle: -0.18,
     },
   };
@@ -829,8 +829,8 @@ function makeSilhouetteGarmentFallback(item: WardrobeItem): HTMLCanvasElement {
 }
 
 /**
- * Tailored Pashmina / Hijab drape covering hair, ears, and neck with a soft
- * feathered facial contour opening and realistic studio fold shading.
+ * Tailored Pashmina / Hijab drape covering hair, ears, chin-line, and neck with
+ * softly diffused fabric weave (no harsh tabletop lines) and sculpted studio drape shadows.
  */
 function drawTailoredHijabDrape(
   ctx: CanvasRenderingContext2D,
@@ -854,13 +854,13 @@ function drawTailoredHijabDrape(
   const w = box.width;
   const h = box.height;
 
-  // Natural crown dome tapering gracefully onto collarbones with soft shoulder drape
+  // Natural tapered wrap around crown, cheeks, chin, and upper collarbones
   tCtx.beginPath();
-  tCtx.moveTo(-w * 0.44, -h * 0.08);
-  tCtx.bezierCurveTo(-w * 0.45, -h * 0.54, w * 0.45, -h * 0.54, w * 0.44, -h * 0.08);
-  tCtx.bezierCurveTo(w * 0.48, h * 0.22, w * 0.52, h * 0.42, w * 0.36, h * 0.47);
-  tCtx.quadraticCurveTo(0, h * 0.53, -w * 0.36, h * 0.47);
-  tCtx.bezierCurveTo(-w * 0.52, h * 0.42, -w * 0.48, h * 0.22, -w * 0.44, -h * 0.08);
+  tCtx.moveTo(-w * 0.44, -h * 0.06);
+  tCtx.bezierCurveTo(-w * 0.44, -h * 0.52, w * 0.44, -h * 0.52, w * 0.44, -h * 0.06);
+  tCtx.bezierCurveTo(w * 0.45, h * 0.16, w * 0.38, h * 0.36, w * 0.22, h * 0.44);
+  tCtx.quadraticCurveTo(0, h * 0.5, -w * 0.22, h * 0.44);
+  tCtx.bezierCurveTo(-w * 0.38, h * 0.36, -w * 0.45, h * 0.16, -w * 0.44, -h * 0.06);
   tCtx.closePath();
   tCtx.clip();
 
@@ -868,46 +868,58 @@ function drawTailoredHijabDrape(
   tCtx.fillRect(-w / 2, -h / 2, w, h);
 
   if (sourceCanvas) {
-    const sx = Math.round(sourceCanvas.width * 0.28);
-    const sy = Math.round(sourceCanvas.height * 0.24);
-    const sw = Math.max(1, Math.round(sourceCanvas.width * 0.44));
-    const sh = Math.max(1, Math.round(sourceCanvas.height * 0.44));
-    tCtx.globalAlpha = 0.55;
-    tCtx.drawImage(sourceCanvas, sx, sy, sw, sh, -w / 2, -h / 2, w, h);
+    const sx = Math.round(sourceCanvas.width * 0.34);
+    const sy = Math.round(sourceCanvas.height * 0.34);
+    const sw = Math.max(1, Math.round(sourceCanvas.width * 0.32));
+    const sh = Math.max(1, Math.round(sourceCanvas.height * 0.32));
+    tCtx.filter = 'blur(12px) saturate(0.95)';
+    tCtx.globalAlpha = 0.34;
+    tCtx.drawImage(sourceCanvas, sx, sy, sw, sh, -w * 0.55, -h * 0.55, w * 1.1, h * 1.1);
+    tCtx.filter = 'none';
     tCtx.globalAlpha = 1;
   }
 
-  const grad = tCtx.createLinearGradient(-w * 0.42, -h * 0.42, w * 0.42, h * 0.45);
-  grad.addColorStop(0, 'rgba(255,255,255,0.18)');
-  grad.addColorStop(0.55, 'rgba(0,0,0,0.02)');
-  grad.addColorStop(1, 'rgba(0,0,0,0.14)');
+  // Sculpted wrap fold & ambient shading
+  const grad = tCtx.createLinearGradient(-w * 0.42, -h * 0.42, w * 0.42, h * 0.44);
+  grad.addColorStop(0, 'rgba(255,255,255,0.20)');
+  grad.addColorStop(0.45, 'rgba(0,0,0,0.02)');
+  grad.addColorStop(0.75, 'rgba(0,0,0,0.11)');
+  grad.addColorStop(1, 'rgba(0,0,0,0.19)');
   tCtx.fillStyle = grad;
   tCtx.fillRect(-w / 2, -h / 2, w, h);
+
+  // Subtle curved under-chin chiffon fold line
+  tCtx.strokeStyle = 'rgba(0, 0, 0, 0.12)';
+  tCtx.lineWidth = Math.max(1.5, w * 0.014);
+  tCtx.beginPath();
+  tCtx.moveTo(-w * 0.24, h * 0.11);
+  tCtx.quadraticCurveTo(0, h * 0.26, w * 0.24, h * 0.11);
+  tCtx.stroke();
   tCtx.restore();
 
-  // Soft feathered face window so hijab naturally hugs forehead, cheeks & jawline
+  // Soft feathered face window hugging forehead, cheeks, and chin cleanly
   tCtx.save();
   tCtx.globalCompositeOperation = 'destination-out';
   tCtx.filter = 'blur(4px)';
   tCtx.fillStyle = '#000';
   tCtx.beginPath();
-  tCtx.ellipse(faceOval.cx, faceOval.cy - faceOval.ry * 0.04, faceOval.rx * 1.06, faceOval.ry * 1.04, 0, 0, Math.PI * 2);
+  tCtx.ellipse(faceOval.cx, faceOval.cy - faceOval.ry * 0.05, faceOval.rx * 0.98, faceOval.ry * 0.96, 0, 0, Math.PI * 2);
   tCtx.fill();
   tCtx.filter = 'none';
   tCtx.restore();
 
   ctx.save();
-  ctx.globalAlpha = 0.94;
-  ctx.shadowColor = 'rgba(17, 24, 39, 0.14)';
-  ctx.shadowBlur = 10;
-  ctx.shadowOffsetY = 2;
+  ctx.globalAlpha = 0.96;
+  ctx.shadowColor = 'rgba(17, 24, 39, 0.16)';
+  ctx.shadowBlur = 12;
+  ctx.shadowOffsetY = 3;
   ctx.drawImage(temp, 0, 0);
   ctx.restore();
 }
 
 /**
- * Draws a sleek fitted sleeve capsule along the wearer's shoulder -> elbow (-> wrist) bone,
- * clipping out frayed flat-lay corners so zero sticking-out triangles appear at the shoulders.
+ * Draws a sleek fitted sleeve capsule overlapping the natural shoulder socket
+ * (zero bare armpit or shoulder gaps) along shoulder -> elbow/wrist.
  */
 function drawSleeveCapsule(
   ctx: CanvasRenderingContext2D,
@@ -924,6 +936,8 @@ function drawSleeveCapsule(
   const endY = arm.shoulder.y + (arm.wrist.y - arm.shoulder.y) * armReach;
 
   ctx.save();
+  ctx.shadowColor = 'rgba(17, 24, 39, 0.16)';
+  ctx.shadowBlur = 7;
   ctx.beginPath();
   const dx = endX - arm.shoulder.x;
   const dy = endY - arm.shoulder.y;
@@ -933,9 +947,9 @@ function drawSleeveCapsule(
   const nx = -uy;
   const ny = ux;
 
-  // Slightly tapered cylinder from shoulder cap down to elbow/cuff
+  // Wider cap overlapping torso shoulder seam cleanly down to tapered forearm/cuff
   const rTop = sleeveRadius;
-  const rBot = sleeveRadius * 0.82;
+  const rBot = sleeveRadius * 0.78;
   ctx.moveTo(arm.shoulder.x + nx * rTop, arm.shoulder.y + ny * rTop);
   ctx.arc(arm.shoulder.x, arm.shoulder.y, rTop, Math.atan2(ny, nx), Math.atan2(-ny, -nx), false);
   ctx.lineTo(endX - nx * rBot, endY - ny * rBot);
@@ -955,10 +969,10 @@ function drawSleeveCapsule(
     sy,
     Math.max(1, sw),
     Math.max(1, sh),
-    -rTop * 1.25,
-    -len * 0.58,
-    rTop * 2.5,
-    len * 1.16,
+    -rTop * 1.15,
+    -len * 0.56,
+    rTop * 2.3,
+    len * 1.14,
   );
   ctx.restore();
 }
@@ -988,15 +1002,15 @@ function drawTopWithPoseParts(
     const hoodPad = Math.round(torsoW * 0.08);
     const hsx = Math.max(0, structure.torsoLeft - hoodPad);
     const hsw = Math.min(w - hsx, torsoW + hoodPad * 2);
-    const hoodDestH = (structure.shoulderY / torsoH) * box.height * 0.92;
-    const hoodDestW = box.width * 0.62;
-    const hoodTop = box.cy - box.height / 2 - hoodDestH * 0.68;
+    const hoodDestH = (structure.shoulderY / torsoH) * box.height * 0.85;
+    const hoodDestW = box.width * 0.56;
+    const hoodTop = box.cy - box.height / 2 - hoodDestH * 0.62;
 
     ctx.save();
     ctx.beginPath();
     ctx.rect(
       0,
-      Math.max(0, layout.faceOval.cy + layout.faceOval.ry * 0.65),
+      Math.max(0, layout.faceOval.cy + layout.faceOval.ry * 0.68),
       ctx.canvas.width,
       ctx.canvas.height,
     );
@@ -1007,13 +1021,13 @@ function drawTopWithPoseParts(
     ctx.restore();
   }
 
-  // 2. Smooth fitted arm-capsule sleeves aligned at natural shoulder joints
-  const isLongSleeve = options.isOuterwear || torsoH > w * 0.55;
-  const armReach = options.isOuterwear ? 0.94 : 0.44;
-  const sleeveRadius = layout.shoulderSpan * (options.isOuterwear ? 0.185 : 0.165);
-  const sleeveH = Math.round(torsoH * (isLongSleeve ? 0.8 : 0.54));
+  // 2. Fitted arm-capsule sleeves nestled smoothly over natural deltoid shoulder caps
+  const isLongSleeve = options.isOuterwear || torsoH > w * 0.58;
+  const armReach = options.isOuterwear ? 0.92 : 0.42;
+  const sleeveRadius = layout.shoulderSpan * (options.isOuterwear ? 0.192 : 0.175);
+  const sleeveH = Math.round(torsoH * (isLongSleeve ? 0.82 : 0.52));
 
-  if (structure.torsoLeft > w * 0.08) {
+  if (structure.torsoLeft > w * 0.06) {
     drawSleeveCapsule(
       ctx,
       source,
@@ -1024,8 +1038,8 @@ function drawTopWithPoseParts(
       {
         ...layout.viewerRightArm,
         shoulder: {
-          x: layout.viewerRightArm.shoulder.x - layout.shoulderSpan * 0.02,
-          y: layout.viewerRightArm.shoulder.y - layout.torsoHeight * 0.02,
+          x: layout.viewerRightArm.shoulder.x + layout.shoulderSpan * 0.015,
+          y: layout.viewerRightArm.shoulder.y - layout.torsoHeight * 0.012,
         },
       },
       armReach,
@@ -1033,7 +1047,7 @@ function drawTopWithPoseParts(
     );
   }
 
-  if (w - structure.torsoRight > w * 0.08) {
+  if (w - structure.torsoRight > w * 0.06) {
     drawSleeveCapsule(
       ctx,
       source,
@@ -1044,8 +1058,8 @@ function drawTopWithPoseParts(
       {
         ...layout.viewerLeftArm,
         shoulder: {
-          x: layout.viewerLeftArm.shoulder.x + layout.shoulderSpan * 0.02,
-          y: layout.viewerLeftArm.shoulder.y - layout.torsoHeight * 0.02,
+          x: layout.viewerLeftArm.shoulder.x - layout.shoulderSpan * 0.015,
+          y: layout.viewerLeftArm.shoulder.y - layout.torsoHeight * 0.012,
         },
       },
       armReach,
@@ -1053,23 +1067,36 @@ function drawTopWithPoseParts(
     );
   }
 
-  // 3. Central garment torso mapped shoulder-to-hip at realistic human proportions
+  // 3. Central torso garment clipped to a natural sloped-shoulder & neckline silhouette
   ctx.save();
-  ctx.shadowColor = 'rgba(17, 24, 39, 0.2)';
-  ctx.shadowBlur = 10;
-  ctx.shadowOffsetY = 4;
+  ctx.shadowColor = 'rgba(17, 24, 39, 0.22)';
+  ctx.shadowBlur = 12;
+  ctx.shadowOffsetY = 5;
   ctx.translate(box.cx, box.cy);
   ctx.rotate(box.angle);
+
+  const bw = box.width;
+  const bh = box.height;
+  ctx.beginPath();
+  ctx.moveTo(-bw * 0.495, -bh * 0.375);
+  ctx.quadraticCurveTo(-bw * 0.36, -bh * 0.48, -bw * 0.22, -bh * 0.49);
+  ctx.quadraticCurveTo(0, -bh * 0.43, bw * 0.22, -bh * 0.49);
+  ctx.quadraticCurveTo(bw * 0.36, -bh * 0.48, bw * 0.495, -bh * 0.375);
+  ctx.lineTo(bw * 0.47, bh * 0.46);
+  ctx.quadraticCurveTo(0, bh * 0.5, -bw * 0.47, bh * 0.46);
+  ctx.closePath();
+  ctx.clip();
+
   ctx.drawImage(
     source,
     structure.torsoLeft,
     structure.shoulderY,
     torsoW,
     torsoH,
-    -box.width / 2,
-    -box.height / 2,
-    box.width,
-    box.height,
+    -bw / 2,
+    -bh / 2,
+    bw,
+    bh,
   );
   ctx.restore();
 }

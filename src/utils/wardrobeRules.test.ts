@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { LOCKERS, searchTaxonomy, AESTHETIC_TAGS } from '../data/taxonomy';
 import { generateDailyOotd } from './ootdEngine';
 import {
+  buildTryOnCacheKey,
   buildTryOnLoadingPlan,
   createValidatedWardrobeItem,
   filterWardrobeItems,
@@ -217,20 +218,26 @@ test('inferItemFlags detects custom scanned Indonesian and English headwear and 
   });
 });
 
-test('buildTryOnLoadingPlan omits hijab steps unless user actually selected headwear/hijab', () => {
+test('buildTryOnLoadingPlan uses 1-pass quota-saver ETA for Qwen and Unlimited label for Local Neural AI', () => {
   const bodyOnlyPlan = buildTryOnLoadingPlan([sampleItems[0], sampleItems[2]], 'hf-diffusion');
   assert.equal(bodyOnlyPlan.hasHeadwearStep, false);
-  assert.equal(
-    bodyOnlyPlan.steps.some((s) => s.toLowerCase().includes('hijab') || s.toLowerCase().includes('tahap 2/2')),
-    false,
-  );
-  assert.ok(bodyOnlyPlan.etaLabel.includes('15–35'));
+  assert.ok(bodyOnlyPlan.etaLabel.includes('10–24'));
+  assert.ok(bodyOnlyPlan.steps.some((s) => s.includes('Hemat Kuota')));
 
   const withHijabPlan = buildTryOnLoadingPlan([sampleItems[0], sampleItems[3]], 'hf-diffusion');
   assert.equal(withHijabPlan.hasHeadwearStep, true);
   assert.ok(withHijabPlan.steps.some((s) => s.includes('Oat Crinkle Pashmina')));
-  assert.ok(withHijabPlan.etaLabel.includes('25–50'));
+  assert.ok(withHijabPlan.etaLabel.includes('10–24'));
 
   const localPlan = buildTryOnLoadingPlan([sampleItems[0], sampleItems[1]], 'local-pose');
-  assert.ok(localPlan.etaLabel.includes('3–8'));
+  assert.ok(localPlan.etaLabel.includes('Unlimited'));
+});
+
+test('buildTryOnCacheKey is order-independent for identical items and distinct across visual modes', () => {
+  const k1 = buildTryOnCacheKey(sampleProfiles[0], [sampleItems[0], sampleItems[1]], 'hf-diffusion');
+  const k2 = buildTryOnCacheKey(sampleProfiles[0], [sampleItems[1], sampleItems[0]], 'hf-diffusion');
+  const k3 = buildTryOnCacheKey(sampleProfiles[0], [sampleItems[0], sampleItems[1]], 'local-pose');
+
+  assert.equal(k1, k2);
+  assert.notEqual(k1, k3);
 });

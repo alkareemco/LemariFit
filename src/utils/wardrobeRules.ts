@@ -163,19 +163,32 @@ export interface TryOnLoadingPlan {
   hasHeadwearStep: boolean;
 }
 
+export function buildTryOnCacheKey(
+  profile: BodyProfile,
+  items: WardrobeItem[],
+  visualMode: 'hf-diffusion' | 'local-pose' | 'studio-board',
+): string {
+  const itemSig = items
+    .map((i) => `${i.id}:${i.imageUrl?.slice(0, 32) ?? i.colorHex}`)
+    .sort()
+    .join('|');
+  const photoSig = `${profile.id}:${profile.photoDataUrl.length}:${profile.photoDataUrl.slice(-24)}`;
+  return `${visualMode}::${photoSig}::${itemSig}`;
+}
+
 export function buildTryOnLoadingPlan(
   items: WardrobeItem[],
   visualMode: 'hf-diffusion' | 'local-pose' | 'studio-board',
 ): TryOnLoadingPlan {
   const headwearItem =
     items.find((i) => i.isHijabOrHeadwear || (i.locker === 'modest' && !i.isOnePiece)) ?? null;
-  const bodyItems = items.filter((i) => i.id !== headwearItem?.id);
+  const itemSummary = items.map((i) => i.name).slice(0, 3).join(', ');
 
   if (visualMode === 'studio-board') {
     return {
       minSeconds: 1,
       maxSeconds: 3,
-      etaLabel: 'Estimasi ±1–3 dtk',
+      etaLabel: 'Estimasi ±1–3 dtk · Unlimited',
       steps: [
         'Analisis warna kulit & proporsi outfit',
         `Menyusun Studio Fit Board (${items.length} item)`,
@@ -188,59 +201,27 @@ export function buildTryOnLoadingPlan(
     return {
       minSeconds: 3,
       maxSeconds: 8,
-      etaLabel: 'Estimasi ±3–8 dtk (proses lokal)',
+      etaLabel: 'Estimasi ±3–8 dtk · Unlimited (Tanpa Kuota)',
       steps: [
         'Analisis kecocokan warna & pose tubuh (MediaPipe)',
         `Segmentasi U2-Net pada ${items.length} foto item`,
-        `Menyusun lapisan outfit ke foto model`,
+        `Menyelaraskan pencahayaan & melapis outfit ke model`,
       ],
       hasHeadwearStep: Boolean(headwearItem),
     };
   }
 
-  const steps: string[] = ['Analisis warna kulit & harmoni gaya'];
-  const bodySummary = bodyItems.map((i) => i.name).slice(0, 3).join(', ');
-
-  if (bodyItems.length > 0 && headwearItem) {
-    steps.push(`Tahap 1/2: Memadukan ${bodySummary}`);
-    steps.push(`Tahap 2/2: Mengunci ${headwearItem.name} sesuai referensi`);
-    return {
-      minSeconds: 25,
-      maxSeconds: 50,
-      etaLabel: 'Estimasi ±25–50 dtk (2 tahap Qwen AI)',
-      steps,
-      hasHeadwearStep: true,
-    };
-  }
-
-  if (bodyItems.length > 0) {
-    steps.push(`Memadukan ${bodySummary} sesuai foto referensi`);
-    return {
-      minSeconds: 15,
-      maxSeconds: 35,
-      etaLabel: 'Estimasi ±15–35 dtk (Qwen & HF AI)',
-      steps,
-      hasHeadwearStep: false,
-    };
-  }
-
-  if (headwearItem) {
-    steps.push(`Mengunci ${headwearItem.name} sesuai foto referensi`);
-    return {
-      minSeconds: 12,
-      maxSeconds: 28,
-      etaLabel: 'Estimasi ±12–28 dtk (Qwen & HF AI)',
-      steps,
-      hasHeadwearStep: true,
-    };
-  }
+  const steps: string[] = [
+    'Analisis warna kulit & harmoni gaya',
+    `Memadukan ${itemSummary || `${items.length} item`} (Qwen 1-Pass Hemat Kuota)`,
+  ];
 
   return {
-    minSeconds: 15,
-    maxSeconds: 35,
-    etaLabel: 'Estimasi ±15–35 dtk',
+    minSeconds: 10,
+    maxSeconds: 24,
+    etaLabel: 'Estimasi ±10–24 dtk (Mode Hemat Kuota)',
     steps,
-    hasHeadwearStep: false,
+    hasHeadwearStep: Boolean(headwearItem),
   };
 }
 
