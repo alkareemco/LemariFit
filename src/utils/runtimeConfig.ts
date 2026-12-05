@@ -44,10 +44,18 @@ export async function pingVtonServer(baseUrl: string): Promise<{
   try {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 8000);
-    // Full LemariFit server exposes /api/vton/health; bare Python proxy exposes /health
-    let res = await fetch(`${base}/api/vton/health`, { signal: controller.signal });
-    if (res.status === 404) {
-      res = await fetch(`${base}/health`, { signal: controller.signal });
+    // Bare Python proxy (:7861) → /health ; full Express stack → /api/vton/health
+    const healthPaths = base.includes(':7861')
+      ? ['/health', '/api/vton/health']
+      : ['/api/vton/health', '/health'];
+    let res: Response | null = null;
+    for (const path of healthPaths) {
+      res = await fetch(`${base}${path}`, { signal: controller.signal });
+      if (res.status !== 404) break;
+    }
+    if (!res) {
+      clearTimeout(timer);
+      return { ok: false, detail: 'Tidak ada endpoint health.' };
     }
     clearTimeout(timer);
     const data = (await res.json().catch(() => ({}))) as {

@@ -1,34 +1,56 @@
-# APK online via GitHub Actions
+# APK download + foto diproses Python GPU + hasil balik ke APK
 
-## Alur
+Ini skema yang kamu mau:
 
 ```
-push ke main
-   → GitHub Actions build APK
-   → Release otomatis + link download
-   → APK di HP online ke Leffa/IDM (HF Spaces)
+1) GitHub Actions  →  build APK  →  Releases (download)
+2) HP (APK)        →  kirim foto + baju  →  Python GPU (PC)
+3) Python GPU      →  hasil try-on       →  balik ke APK (ditampilkan)
 ```
 
-**Link download tetap:**  
+GitHub Actions **hanya** bikin & upload APK.  
+GPU **tidak** jalan di Actions — harus di PC NVIDIA (atau RunPod/Colab) yang kamu hidupkan.
+
+## Link download APK (setelah merge ke main)
+
 https://github.com/alkareemco/LemariFit/releases/latest
 
-## Secrets yang perlu diisi (Repo → Settings → Secrets → Actions)
+## Cara pakai (putaran foto → Python → APK)
 
-| Secret | Wajib? | Fungsi |
-|---|---|---|
-| `HF_TOKEN` | Disarankan | Token Hugging Face gratis → kuota ZeroGPU ~5 menit/hari (tanpa token ~2 menit) |
-| `VITE_API_BASE_URL` | Opsional | URL backend/PC GPU (`https://api.xxx` atau `http://IP:7861`) untuk unlimited |
-| `GEMINI_API_KEY` | Opsional | Stylist critique cloud |
+### A. Di PC ber-GPU (sekali setup)
 
-Tanpa `VITE_API_BASE_URL`, APK **tetap online**: memanggil Leffa/IDM langsung dari HP.
+```bash
+cd services/vton
+./setup_local_gpu.sh
+# terminal 1 — model Leffa
+cd Leffa && source .venv/bin/activate && python app.py
+# terminal 2 — API yang APK panggil
+LEFFA_LOCAL_URL=http://127.0.0.1:7860 python3 server.py
+```
 
-## Setelah merge ke main
+Server Python mendengar di **port 7861**. Pastikan HP & PC satu WiFi.
 
-1. Tunggu Actions hijau
-2. Buka **Releases** → unduh `lemarifit-debug.apk`
-3. Install di Android (izinkan unknown sources)
-4. Mode **Generatif AI** butuh internet
+### B. Di APK
 
-## Unlimited
+1. Install APK dari Releases  
+2. Buka **AI Lokal** → isi `http://IP-PC-KAMU:7861` → **Simpan & Tes**  
+3. Mode **Generatif AI** → pilih foto + outfit → Generate  
 
-GitHub Actions **tidak** bisa host GPU 24 jam. Untuk generate tanpa batas: jalankan Leffa di PC GPU (`LOCAL_GPU.md`) lalu isi **AI Lokal** di app, atau set `VITE_API_BASE_URL` ke server GPU kamu lalu rebuild APK.
+Alur di dalam app:
+
+1. APK mengirim foto tubuh + foto baju ke `POST /tryon/multi`  
+2. `services/vton/server.py` (Python) jalanin Leffa di GPU  
+3. Server balas `imageUrl` (JPEG base64)  
+4. APK tampilkan hasilnya di layar Try-On  
+
+Tanpa URL AI Lokal, APK jatuh ke Hugging Face Spaces (ada kuota harian).
+
+## Secrets Actions (opsional)
+
+| Secret | Fungsi |
+|---|---|
+| `HF_TOKEN` | Kuota ZeroGPU lebih besar kalau tanpa PC GPU |
+| `VITE_API_BASE_URL` | Bake URL server GPU ke APK (tanpa isi manual di app) |
+| `GEMINI_API_KEY` | Stylist cloud (opsional) |
+
+Detail setup GPU: `LOCAL_GPU.md`.

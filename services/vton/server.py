@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
 """
-LemariFit generative Virtual Try-On proxy.
+LemariFit generative Virtual Try-On proxy (Python + GPU).
+
+Round-trip for the APK:
+  APK POST /tryon/multi (foto + baju) → GPU generate → JSON { imageUrl } → APK
 
 Open-source diffusion engines (photorealistic — not cut-and-paste):
-  1. Leffa        — franciszzj/Leffa (HF ZeroGPU)
+  1. Leffa        — franciszzj/Leffa (local GPU or HF ZeroGPU)
   2. IDM-VTON     — Nymbo/Virtual-Try-On, yisol/IDM-VTON
   3. OOTDiffusion — levihsu/OOTDiffusion
 
-Optional local GPU: LEFFA_LOCAL_URL=http://127.0.0.1:7860 (see setup_local_gpu.sh)
+Local GPU: LEFFA_LOCAL_URL=http://127.0.0.1:7860 (see setup_local_gpu.sh / LOCAL_GPU.md)
 """
 
 from __future__ import annotations

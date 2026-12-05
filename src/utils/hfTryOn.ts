@@ -1117,9 +1117,10 @@ async function runLeffaGenerativeTryOn(
 
   const baseUrl = getApiBaseUrl();
 
-  // 1) Optional private/online backend (PC GPU or hosted API)
+  // 1) Preferred: APK → Python GPU server → imageUrl back to APK
   if (baseUrl) {
     try {
+      onProgress?.('Mengirim foto ke server Python GPU…');
       const body = JSON.stringify({
         personDataUrl,
         garments: resolvedGarments,
@@ -1127,6 +1128,7 @@ async function runLeffaGenerativeTryOn(
         seed: 42,
         accelerate: true,
       });
+      // Full Express stack: /api/vton/* ; bare Python proxy: /tryon/*
       let response = await fetch(`${baseUrl}/api/vton/tryon/multi`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -1149,6 +1151,7 @@ async function runLeffaGenerativeTryOn(
           detail?: string;
         };
         if (response.ok && payload.imageUrl) {
+          onProgress?.('Hasil dari GPU diterima — menampilkan di APK…');
           if (top?.imageUrl && outer?.imageUrl && !onePiece) {
             try {
               onProgress?.(`AI generatif: melapisi ${outer.name} terbuka di atas kaos...`);
@@ -1166,8 +1169,12 @@ async function runLeffaGenerativeTryOn(
           }
           return payload.imageUrl;
         }
+        throw new Error(payload.error || payload.detail || `GPU server gagal (${response.status})`);
       }
-    } catch {
+    } catch (gpuErr) {
+      onProgress?.(
+        `Server GPU tidak merespons (${gpuErr instanceof Error ? gpuErr.message.slice(0, 60) : 'error'}) — fallback Spaces…`,
+      );
       // fall through to direct online Spaces
     }
   }

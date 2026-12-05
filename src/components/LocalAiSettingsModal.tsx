@@ -29,14 +29,18 @@ export function LocalAiSettingsModal({ isOpen, onClose }: LocalAiSettingsModalPr
     e.preventDefault();
     setSavedApiBaseUrl(url);
     setChecking(true);
-    setStatus('Menyimpan & mengecek server…');
+    setStatus('Menyimpan & mengecek server Python GPU…');
     const result = await pingVtonServer(url.trim() || getSavedApiBaseUrl());
     setChecking(false);
     if (!url.trim()) {
-      setStatus('URL dikosongkan — kembali ke default (HF ZeroGPU / build-in).');
+      setStatus('URL dikosongkan — APK pakai Hugging Face Spaces (ada kuota harian).');
       return;
     }
-    setStatus(result.ok ? `✅ ${result.detail}` : `❌ ${result.detail}`);
+    setStatus(
+      result.ok
+        ? `Siap. Foto dari APK → Python GPU → hasil balik ke APK. ${result.detail}`
+        : `Gagal: ${result.detail}`,
+    );
   };
 
   return (
@@ -53,8 +57,8 @@ export function LocalAiSettingsModal({ isOpen, onClose }: LocalAiSettingsModalPr
               Server AI Lokal (GPU)
             </h2>
             <p className="mt-1 text-xs leading-relaxed text-gray-500">
-              AI sehebat berbayar (Leffa open-source) butuh GPU. Jalankan di PC NVIDIA, lalu
-              arahkan APK ke IP PC — generate tanpa kuota ZeroGPU.
+              APK cuma kirim foto. Kerja berat di Python + GPU PC kamu, lalu hasilnya dilempar
+              balik ke APK.
             </p>
           </div>
           <button
@@ -67,22 +71,39 @@ export function LocalAiSettingsModal({ isOpen, onClose }: LocalAiSettingsModalPr
           </button>
         </div>
 
+        <ol className="mt-4 space-y-2 rounded-2xl border border-gray-100 bg-[#FAFAFA] px-3.5 py-3 text-[11px] leading-relaxed text-gray-600">
+          <li>
+            <span className="font-semibold text-gray-800">1.</span> Di PC GPU jalankan Leffa +{' '}
+            <code className="font-mono text-[10px]">python3 services/vton/server.py</code>
+          </li>
+          <li>
+            <span className="font-semibold text-gray-800">2.</span> Isi URL di bawah (contoh{' '}
+            <code className="font-mono text-[10px]">http://192.168.1.20:7861</code>)
+          </li>
+          <li>
+            <span className="font-semibold text-gray-800">3.</span> Generate di Try-On → foto dikirim
+            ke Python → hasil tampil lagi di APK
+          </li>
+        </ol>
+
         <form onSubmit={handleSave} className="mt-5 space-y-4">
           <div>
             <label htmlFor="vton-base-url" className="block text-xs font-semibold text-gray-700">
-              URL Server LemariFit / VTON proxy
+              URL server Python (port 7861)
             </label>
             <input
               id="vton-base-url"
               value={url}
               onChange={(e) => setUrl(e.target.value)}
               placeholder="http://192.168.1.20:7861"
+              inputMode="url"
+              autoCapitalize="none"
+              autoCorrect="off"
               className="mt-1.5 min-h-[44px] w-full rounded-xl border border-gray-200 px-3.5 text-sm text-gray-900 placeholder:text-gray-400 focus:border-gray-900 focus:outline-none"
             />
             <p className="mt-1.5 text-[11px] leading-relaxed text-gray-500">
-              Di PC GPU: <code className="font-mono">./services/vton/setup_local_gpu.sh</code> lalu
-              jalankan Leffa + <code className="font-mono">python3 server.py</code>. Lihat{' '}
-              <code className="font-mono">LOCAL_GPU.md</code>.
+              Setup lengkap: <code className="font-mono">LOCAL_GPU.md</code> · Download APK:{' '}
+              <code className="font-mono">APK_ONLINE.md</code>
             </p>
           </div>
 
