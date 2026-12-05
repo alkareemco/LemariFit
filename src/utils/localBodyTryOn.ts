@@ -162,9 +162,9 @@ export function computeBodyAnchorLayout(
     hipMid,
     faceOval: {
       cx: faceCx,
-      cy: eyeMid.y * 0.48 + mouthMidY * 0.52,
-      rx: headWidth * 0.305,
-      ry: headHeight * 0.365,
+      cy: eyeMid.y * 0.45 + mouthMidY * 0.55,
+      rx: headWidth * 0.38,
+      ry: headHeight * 0.44,
     },
     viewerRightArm: {
       shoulder: { x: rs.x, y: rs.y },
@@ -885,21 +885,41 @@ function drawTailoredHijabDrape(
   tCtx.fillRect(-w / 2, -h / 2, w, h);
   tCtx.restore();
 
-  // Soft feathered face window so hijab naturally hugs forehead, cheeks & jawline
+  // Wide feathered face window — keep eyes/nose/mouth clear (no veil-over-face glitch)
   tCtx.save();
   tCtx.globalCompositeOperation = 'destination-out';
-  tCtx.filter = 'blur(4px)';
+  tCtx.filter = 'blur(6px)';
   tCtx.fillStyle = '#000';
   tCtx.beginPath();
-  tCtx.ellipse(faceOval.cx, faceOval.cy - faceOval.ry * 0.04, faceOval.rx * 1.06, faceOval.ry * 1.04, 0, 0, Math.PI * 2);
+  tCtx.ellipse(
+    faceOval.cx,
+    faceOval.cy + faceOval.ry * 0.02,
+    Math.max(faceOval.rx * 1.42, box.width * 0.28),
+    Math.max(faceOval.ry * 1.38, box.height * 0.22),
+    0,
+    0,
+    Math.PI * 2,
+  );
+  tCtx.fill();
+  // Second punch for forehead-to-chin clarity
+  tCtx.beginPath();
+  tCtx.ellipse(
+    faceOval.cx,
+    faceOval.cy - faceOval.ry * 0.08,
+    Math.max(faceOval.rx * 1.18, box.width * 0.22),
+    Math.max(faceOval.ry * 1.55, box.height * 0.26),
+    0,
+    0,
+    Math.PI * 2,
+  );
   tCtx.fill();
   tCtx.filter = 'none';
   tCtx.restore();
 
   ctx.save();
-  ctx.globalAlpha = 0.94;
-  ctx.shadowColor = 'rgba(17, 24, 39, 0.14)';
-  ctx.shadowBlur = 10;
+  ctx.globalAlpha = 0.9;
+  ctx.shadowColor = 'rgba(17, 24, 39, 0.12)';
+  ctx.shadowBlur = 8;
   ctx.shadowOffsetY = 2;
   ctx.drawImage(temp, 0, 0);
   ctx.restore();
