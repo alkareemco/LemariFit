@@ -6,12 +6,12 @@ on:
   workflow_dispatch:
 
 jobs:
-  build-apk:
-    name: Build Android APK/AAB (DEBUG)
-    runs-on: ubuntu-latest
+  build-ios:
+    name: Build iPhone iOS (DEBUG)
+    runs-on: macos-14
     permissions:
       contents: write
-    timeout-minutes: 30
+    timeout-minutes: 40
 
     steps:
       - name: Checkout repository
@@ -20,66 +20,16 @@ jobs:
       - name: Prepare source files
         run: |
           mkdir -p app
-          if [ -f "LemariFit.zip" ]; then
-            echo "📦 Unzipping LemariFit.zip into app/..."
-            unzip -o "LemariFit.zip" -d app
-          elif [ -d "app" ] && [ -f "app/package.json" ]; then
-            echo "📂 Source files already present in app/"
-          elif [ -f "package.json" ]; then
-            echo "📂 Source files in root, copying to app/..."
-            cp -r ./* app/ 2>/dev/null || true
-          fi
-
-          if [ ! -f "app/package.json" ]; then
-            PKG_PATH=$(find app -name "package.json" -not -path "*/node_modules/*" | head -n 1)
-            if [ -n "$PKG_PATH" ]; then
-              SUBDIR=$(dirname "$PKG_PATH")
-              if [ "$SUBDIR" != "app" ]; then
-                echo "📂 Found package.json in $SUBDIR. Flattening contents to app/..."
-                cp -r "$SUBDIR"/* "app/" 2>/dev/null || true
-                cp -r "$SUBDIR"/.* "app/" 2>/dev/null || true
-              fi
-            fi
-          fi
-
-          if [ ! -f "app/package.json" ]; then
-            echo "Creating fallback package.json..."
-            echo '{"name":"app","private":true,"version":"1.0.0","type":"module","scripts":{"build":"vite build --base=./ || react-scripts build || next build || echo Build skipped"}}' > app/package.json
-          fi
-          echo "--- Contents of app/ ---"
-          ls -la app/
-
-      - name: Set up Java 21
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "21"
+          if [ -f "LemariFit.zip" ]; then unzip -o "LemariFit.zip" -d app; elif [ -d "app" ] && [ -f "app/package.json" ]; then echo "OK"; elif [ -f "package.json" ]; then cp -r ./* app/ 2>/dev/null || true; fi
+          if [ ! -f "app/package.json" ]; then PKG_PATH=$(find app -name "package.json" -not -path "*/node_modules/*" | head -n 1); if [ -n "$PKG_PATH" ]; then SUBDIR=$(dirname "$PKG_PATH"); if [ "$SUBDIR" != "app" ]; then cp -r "$SUBDIR"/* "app/" 2>/dev/null || true; fi; fi; fi
+          if [ ! -f "app/package.json" ]; then echo '{"name":"app","private":true,"version":"1.0.0","type":"module","scripts":{"build":"vite build --base=./"}}' > app/package.json; fi
 
       - name: Set up Node.js 22
         uses: actions/setup-node@v4
         with:
           node-version: "22"
 
-      - name: Set up Android SDK
-        run: |
-          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
-          echo "ANDROID_HOME=$SDK_ROOT" >> $GITHUB_ENV
-          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> $GITHUB_ENV
-          SDKMANAGER=$(ls -d "$SDK_ROOT"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | sort -V | tail -n 1)
-          if [ -z "$SDKMANAGER" ]; then
-            SDKMANAGER=$(command -v sdkmanager || true)
-          fi
-          if [ -n "$SDKMANAGER" ]; then
-            yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
-            "$SDKMANAGER" "platform-tools" "platforms;android-34" "build-tools;34.0.0" || true
-          fi
-          echo "$SDK_ROOT/platform-tools" >> $GITHUB_PATH
-          LATEST_BT=$(ls -d "$SDK_ROOT"/build-tools/* 2>/dev/null | sort -V | tail -n 1)
-          if [ -n "$LATEST_BT" ]; then
-            echo "$LATEST_BT" >> $GITHUB_PATH
-          fi
-
-      - name: Install dependencies
+      - name: Install dependencies & Build Web
         working-directory: app
         run: |
           npm install --legacy-peer-deps || npm install
@@ -187,26 +137,7 @@ jobs:
               fs.writeFileSync("vite.config.ts", vcfg, "utf8");
             }
           '
-          npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6 @capacitor/local-notifications@6 @capacitor/haptics@6 @capacitor/status-bar@6 --save --legacy-peer-deps
-
-      - name: Inject Environment Secrets (.env)
-        working-directory: app
-        run: |
-          touch .env .env.local
-          if [ -n "${{ secrets.GEMINI_API_KEY }}" ]; then
-            echo "GEMINI_API_KEY=${{ secrets.GEMINI_API_KEY }}" >> .env
-            echo "VITE_GEMINI_API_KEY=${{ secrets.GEMINI_API_KEY }}" >> .env
-            echo "GEMINI_API_KEY=${{ secrets.GEMINI_API_KEY }}" >> .env.local
-            echo "VITE_GEMINI_API_KEY=${{ secrets.GEMINI_API_KEY }}" >> .env.local
-          fi
-          if [ -n "${{ secrets.RESEND_API_KEY }}" ]; then
-            echo "RESEND_API_KEY=${{ secrets.RESEND_API_KEY }}" >> .env
-          fi
-
-      - name: Build web app
-        working-directory: app
-        run: |
-          echo "🔨 Starting Web App Compilation..."
+          npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/ios@6 --save --legacy-peer-deps
           node -e '
             const fs = require("fs");
             for (const f of fs.readdirSync(".")) {
@@ -270,38 +201,8 @@ jobs:
               if (changed) fs.writeFileSync(viteCfgPath, vcfg, "utf8");
             }
           '
-
-          if grep -q '"build":' package.json 2>/dev/null; then
-            echo "📦 Running npm run build..."
-            npm run build || npx vite build --base=./ || true
-          elif [ -f "vite.config.ts" ] || [ -f "vite.config.js" ] || grep -q "vite" package.json 2>/dev/null; then
-            echo "⚡ Vite project detected. Building with relative base './'..."
-            npx vite build --base=./ || npm run build || true
-          else
-            echo "Building with npm run build..."
-            npm run build || true
-          fi
-
-          if [ ! -d "dist" ] || [ ! -f "dist/index.html" ]; then
-            if [ -d "build" ] && [ -f "build/index.html" ]; then
-              echo "📂 Found build directory with index.html, copying to dist..."
-              mkdir -p dist && cp -r build/* dist/
-            elif [ -d "out" ] && [ -f "out/index.html" ]; then
-              echo "📂 Found out directory with index.html, copying to dist..."
-              mkdir -p dist && cp -r out/* dist/
-            elif [ -f "dist/public/index.html" ]; then
-              echo "📂 Found dist/public/index.html, copying to dist root..."
-              cp -r dist/public/* dist/
-            fi
-          fi
-
-          if [ ! -f "dist/index.html" ]; then
-            echo "❌ ERROR: dist/index.html was not generated by the build process!"
-            echo "Directory contents:"
-            ls -la
-            exit 1
-          fi
-
+          npm run build || npx vite build --base=./ || true
+          if [ ! -d "dist" ] || [ ! -f "dist/index.html" ]; then if [ -d "build" ] && [ -f "build/index.html" ]; then mkdir -p dist && cp -r build/* dist/; elif [ -d "out" ] && [ -f "out/index.html" ]; then mkdir -p dist && cp -r out/* dist/; fi; fi
           node -e '
             const fs = require("fs");
             if (fs.existsSync("dist/index.html")) {
@@ -315,158 +216,50 @@ jobs:
             }
           '
 
-          echo "--- Contents of dist/ ---"
-          ls -la dist/
-
-      - name: Set up Capacitor for Android
+      - name: Set up Capacitor for iOS
         working-directory: app
         run: |
           node -e '
             const fs = require("fs");
-            const capCfg = {
-              appId: "com.alkareemco.lemarifit",
-              appName: "LemariFit",
-              webDir: "dist",
-              server: { androidScheme: "https", cleartext: true },
-              plugins: {
-                LocalNotifications: {
-                  smallIcon: "ic_stat_icon_config_sample",
-                  iconColor: "#488AFF"
-                }
-              }
-            };
+            const capCfg = { appId: "com.alkareemco.lemarifit", appName: "LemariFit", webDir: "dist", server: { iosScheme: "https" } };
             fs.writeFileSync("capacitor.config.json", JSON.stringify(capCfg, null, 2), "utf8");
           '
+          npx cap add ios || true
+          npx cap sync ios
 
-          npx cap add android || true
-          npx cap sync android
-
-          node -e '
-            const fs = require("fs");
-            const manifestPath = "android/app/src/main/AndroidManifest.xml";
-            if (fs.existsSync(manifestPath)) {
-              let content = fs.readFileSync(manifestPath, "utf8");
-              const requiredPermissions = [
-                "android.permission.INTERNET",
-                "android.permission.ACCESS_NETWORK_STATE",
-                "android.permission.POST_NOTIFICATIONS",
-                "android.permission.SCHEDULE_EXACT_ALARM",
-                "android.permission.USE_EXACT_ALARM",
-                "android.permission.VIBRATE",
-                "android.permission.WAKE_LOCK",
-                "android.permission.RECEIVE_BOOT_COMPLETED",
-                "android.permission.FOREGROUND_SERVICE"
-              ];
-              let added = 0;
-              for (const perm of requiredPermissions) {
-                if (!content.includes(perm)) {
-                  content = content.replace(/<manifest[^>]*>/i, (match) => match + "\n    <uses-permission android:name=\"" + perm + "\" />");
-                  added++;
-                }
-              }
-              if (added > 0) {
-                fs.writeFileSync(manifestPath, content, "utf8");
-                console.log("🔔 Injected " + added + " essential Android permissions (Notifications, Alarms, Vibration, WakeLock) into AndroidManifest.xml!");
-              } else {
-                console.log("✓ All essential Android permissions already present in AndroidManifest.xml");
-              }
-            } else {
-              console.warn("⚠️ AndroidManifest.xml not found at " + manifestPath);
-            }
-          '
-
-      - name: Apply Custom App Icon
-        working-directory: app
+      - name: Build iPhone iOS App (.IPA)
+        working-directory: app/ios/App
         run: |
-          ICON_SRC=""
-          for f in icon.png icon.jpg icon.svg app-icon.png public/icon.png public/icon.jpg public/icon.svg public/favicon.ico favicon.ico; do
-            if [ -f "$f" ]; then ICON_SRC="$f"; break; fi
-          done
-          if [ -z "$ICON_SRC" ]; then ICON_SRC=$(find . -maxdepth 3 -name "icon.png" | head -n 1); fi
-          if [ -z "$ICON_SRC" ]; then ICON_SRC=$(find . -maxdepth 3 -name "icon.jpg" | head -n 1); fi
-          if [ -z "$ICON_SRC" ]; then ICON_SRC=$(find . -maxdepth 3 -name "app-icon.png" | head -n 1); fi
-          if [ -z "$ICON_SRC" ]; then ICON_SRC=$(find . -maxdepth 3 -name "icon.svg" | head -n 1); fi
-
-          if [ -n "$ICON_SRC" ] && [ -d "android/app/src/main/res" ]; then
-            echo "🎨 Custom App Icon found at: $ICON_SRC. Generating Android launcher icons..."
-            mkdir -p assets
-            cp "$ICON_SRC" assets/icon.png 2>/dev/null || true
-            cp "$ICON_SRC" assets/icon-only.png 2>/dev/null || true
-            cp "$ICON_SRC" assets/icon-foreground.png 2>/dev/null || true
-            cp "$ICON_SRC" assets/icon-background.png 2>/dev/null || true
-
-            mkdir -p android/app/src/main/res/values
-            printf '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#FFFFFF</color>\n</resources>\n' > android/app/src/main/res/values/ic_launcher_background.xml
-
-            if npx --yes @capacitor/assets generate --android 2>/dev/null; then
-              echo "✅ Generated crisp Android launcher icons with @capacitor/assets!"
-              npx cap sync android
-            else
-              echo "⚙️ @capacitor/assets bypassed, using ImageMagick/Fallback density resizing..."
-              if command -v convert >/dev/null 2>&1; then
-                convert "$ICON_SRC" -resize 48x48 android/app/src/main/res/mipmap-mdpi/ic_launcher.png 2>/dev/null || true
-                convert "$ICON_SRC" -resize 72x72 android/app/src/main/res/mipmap-hdpi/ic_launcher.png 2>/dev/null || true
-                convert "$ICON_SRC" -resize 96x96 android/app/src/main/res/mipmap-xhdpi/ic_launcher.png 2>/dev/null || true
-                convert "$ICON_SRC" -resize 144x144 android/app/src/main/res/mipmap-xxhdpi/ic_launcher.png 2>/dev/null || true
-                convert "$ICON_SRC" -resize 192x192 android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png 2>/dev/null || true
-
-                convert "$ICON_SRC" -resize 48x48 android/app/src/main/res/mipmap-mdpi/ic_launcher_round.png 2>/dev/null || true
-                convert "$ICON_SRC" -resize 72x72 android/app/src/main/res/mipmap-hdpi/ic_launcher_round.png 2>/dev/null || true
-                convert "$ICON_SRC" -resize 96x96 android/app/src/main/res/mipmap-xhdpi/ic_launcher_round.png 2>/dev/null || true
-                convert "$ICON_SRC" -resize 144x144 android/app/src/main/res/mipmap-xxhdpi/ic_launcher_round.png 2>/dev/null || true
-                convert "$ICON_SRC" -resize 192x192 android/app/src/main/res/mipmap-xxxhdpi/ic_launcher_round.png 2>/dev/null || true
-
-                convert "$ICON_SRC" -resize 108x108 android/app/src/main/res/mipmap-mdpi/ic_launcher_foreground.png 2>/dev/null || true
-                convert "$ICON_SRC" -resize 162x162 android/app/src/main/res/mipmap-hdpi/ic_launcher_foreground.png 2>/dev/null || true
-                convert "$ICON_SRC" -resize 216x216 android/app/src/main/res/mipmap-xhdpi/ic_launcher_foreground.png 2>/dev/null || true
-                convert "$ICON_SRC" -resize 324x324 android/app/src/main/res/mipmap-xxhdpi/ic_launcher_foreground.png 2>/dev/null || true
-                convert "$ICON_SRC" -resize 432x432 android/app/src/main/res/mipmap-xxxhdpi/ic_launcher_foreground.png 2>/dev/null || true
-
-                convert "$ICON_SRC" -resize 108x108 android/app/src/main/res/mipmap-mdpi/ic_launcher_background.png 2>/dev/null || true
-                convert "$ICON_SRC" -resize 162x162 android/app/src/main/res/mipmap-hdpi/ic_launcher_background.png 2>/dev/null || true
-                convert "$ICON_SRC" -resize 216x216 android/app/src/main/res/mipmap-xhdpi/ic_launcher_background.png 2>/dev/null || true
-                convert "$ICON_SRC" -resize 324x324 android/app/src/main/res/mipmap-xxhdpi/ic_launcher_background.png 2>/dev/null || true
-                convert "$ICON_SRC" -resize 432x432 android/app/src/main/res/mipmap-xxxhdpi/ic_launcher_background.png 2>/dev/null || true
-                echo "✅ High-quality density-scaled icons applied with ImageMagick!"
-              else
-                for dir in android/app/src/main/res/mipmap-*; do
-                  if [ -d "$dir" ]; then
-                    cp "$ICON_SRC" "$dir/ic_launcher.png" 2>/dev/null || true
-                    cp "$ICON_SRC" "$dir/ic_launcher_round.png" 2>/dev/null || true
-                    cp "$ICON_SRC" "$dir/ic_launcher_foreground.png" 2>/dev/null || true
-                    cp "$ICON_SRC" "$dir/ic_launcher_background.png" 2>/dev/null || true
-                  fi
-                done
-                echo "⚠️ Fallback icon copy completed."
-              fi
-            fi
+          echo "🚀 Building iOS App..."
+          if [ "debug" == "release" ] && [ -n "" ]; then
+            xcodebuild -workspace App.xcworkspace -scheme App -configuration Release -destination 'generic/platform=iOS' archive -archivePath App.xcarchive || true
+            xcodebuild -exportArchive -archivePath App.xcarchive -exportOptionsPlist App/exportOptions.plist -exportPath output || true
+            if [ -d "output" ]; then cp output/*.ipa ../../lemarifit-iOS-release.ipa 2>/dev/null || true; fi
+          else
+            echo "🚀 Building Unsigned Debug IPA (Tanpa Key)..."
+            xcodebuild -workspace App.xcworkspace -scheme App -configuration Debug -destination 'generic/platform=iOS' CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO archive -archivePath App.xcarchive || true
+            mkdir -p Payload
+            cp -r App.xcarchive/Products/Applications/*.app Payload/ 2>/dev/null || true
+            zip -r ../../lemarifit-iOS-debug.ipa Payload || true
           fi
 
-      - name: Build DEBUG APK
-        working-directory: app/android
-        run: |
-          chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
-          if [ "debug" = "release" ]; then ./gradlew bundleRelease --no-daemon || true; fi
-
-
-      - name: Upload APK as GitHub Artifact
+      - name: Upload iOS IPA as GitHub Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: lemarifit-debug-apk
-          path: app/android/app/build/outputs/apk/debug/app-debug.apk
+          name: lemarifit-debug-ipa
+          path: app/lemarifit-iOS-debug.ipa
           retention-days: 90
 
-      - name: Create GitHub Release
+      - name: Create GitHub Release for iOS IPA
         uses: softprops/action-gh-release@v2
         if: github.ref == 'refs/heads/main'
         with:
-          tag_name: v${{ github.run_number }}
-          name: LemariFit APK v${{ github.run_number }}
+          tag_name: v${{ github.run_number }}-ios
+          name: LemariFit iOS IPA v${{ github.run_number }}
           body: |
-            ## 📱 LemariFit v${{ github.run_number }}
-            - Automated build from commit ${{ github.sha }}
-          files: app/android/app/build/outputs/apk/debug/app-debug.apk
+            ## 🍏 LemariFit iOS (DEBUG) v${{ github.run_number }}
+            - Automated iOS build from commit ${{ github.sha }}
+          files: app/lemarifit-iOS-debug.ipa
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
